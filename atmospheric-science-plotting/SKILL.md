@@ -32,18 +32,19 @@ The rendered PNG, not code parameters, is ground truth; the goal is a high-quali
 
 Figure widths are final print widths: 50–85 mm single column, 105–170 mm double column, height under 228 mm; `figsize` takes inches, so pass `(width_mm / 25.4, height_mm / 25.4)`. Font sizes are therefore print sizes: panel letters 12 pt bold, panel descriptions 10 pt, everything else (ticks, labels, legends, colorbar, vector key) 8–9 pt, never below 8 pt.
 
-Arial, with Helvetica as fallback; when patching, keep the project's existing font. Mathtext uses the same family so units stay upright, and the PDF embeds TrueType fonts so its text stays editable:
+Arial, with Helvetica, then Liberation Sans (Arial's metrics, on most Linux hosts) as fallbacks; when patching, keep the project's existing font. Mathtext uses the same family so units stay upright, and the PDF embeds TrueType fonts so its text stays editable:
 
 ```python
 plt.rcParams.update({
     "font.family": "sans-serif",
-    "font.sans-serif": ["Arial", "Helvetica"],
+    "font.sans-serif": ["Arial", "Helvetica", "Liberation Sans"],
     "font.size": 8,
     "mathtext.default": "regular",
     "mathtext.fontset": "custom",
     "mathtext.rm": "sans",
     "mathtext.it": "sans:italic",
     "mathtext.bf": "sans:bold",
+    "mathtext.fallback": "stixsans",
     "axes.linewidth": 0.6,
     "xtick.major.width": 0.6,
     "ytick.major.width": 0.6,
@@ -52,7 +53,7 @@ plt.rcParams.update({
 })
 ```
 
-Units in mathtext superscripts: `r"W m$^{-2}$"`, `r"m s$^{-1}$"`. Never slash notation.
+Units in mathtext superscripts: `r"W m$^{-2}$"`, `r"m s$^{-1}$"`. Never slash notation. Statistical symbols stay italic: `r"$\mathit{r}$ = 0.62"`.
 
 ### Colormaps and Levels
 
@@ -71,22 +72,24 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 
 - Diverging maps: symmetric `levels` with no level at 0, so the middle bin straddles 0 and is white (e.g. ±0.5, ±1, …); keep the colorbar's default equal-width bins and put ticks on the level boundaries, so 0 itself is not labeled.
 - `extend="both"` whenever values can exceed `levels`; `"max"` / `"min"` when one tail is physically closed.
-- Comparable panels share `levels`, `cmap`, `extend` (for `pcolormesh`, one `BoundaryNorm(levels, cmap.N, extend="both")` with `cmap = plt.get_cmap(name)`). Never autoscale per panel. Set levels from domain knowledge; if the signal is washed out or saturated, inspect ranges and reset.
+- Every `contourf` and `pcolormesh` takes `norm=BoundaryNorm(levels, cmap.N, extend=extend)`; without it, uneven levels (the wide zero bin, precipitation steps) crowd into a few shades. `cmap = plt.get_cmap("RdBu_r")`, or the object itself for `cmaps`: `cmap = cmaps.precip3_16lev`.
+- Comparable panels share `levels`, `cmap`, `norm`, `extend`. Never autoscale per panel. Set levels from domain knowledge; if the signal is washed out or saturated, inspect ranges and reset.
 - Colorbars: horizontal below maps, vertical for a standalone map or a right-side shared bar; narrow (`aspect` 20–40 by bar length), close to the panels (`pad` about 0.02 of the panel group's width or height; the default is loose), never longer than the panel group, few ticks, short label with units. One shared colorbar per variable and scale.
 
 ### Layout and Panels
 
 - Always create figures with `dpi=600`, so the vector key is measured at the export resolution, and `layout="compressed"` for map grids or `layout="constrained"` otherwise; use `GridSpec` / `subplot_mosaic` inside it for 3+ panels or shared colorbars.
-- Maps have a fixed aspect: a figure too tall leaves white bands between rows, one too short leaves them between columns. Create the figure taller than needed under `"compressed"`; once every panel and colorbar is drawn, set the gaps and trim the height to the content:
+- Maps have a fixed aspect: a figure too tall leaves white bands between rows, one too short leaves them between columns. Create the figure at the 228 mm limit under `"compressed"`; once every panel's extent, fill, colorbar, and text is set, set the gaps and trim the height to the content:
   ```python
   pad = 0.08  # inches around each panel: about 4 mm between panels
-  fig.get_layout_engine().set(w_pad=pad, h_pad=pad)
+  fig.get_layout_engine().set(w_pad=pad, h_pad=pad, wspace=0, hspace=0)
   for _ in range(3):  # a horizontal colorbar needs more than one pass
       fig.canvas.draw()
       fig.set_size_inches(fig.get_figwidth(), fig.get_tightbbox().height + 2 * pad)
   ```
+- Skyborn's `curly_vector` and `scatter` measure the axes when called, so call them last: after the trim loop on maps, elsewhere after the limits, axis inversion, and one `fig.canvas.draw()`. Earlier calls stretch arrows along one axis.
 - Panel letters: lower-case bold `a`, `b`, `c` at each panel's upper-left above the frame: `ax.text(0, 1.02, "a", transform=ax.transAxes, ha="left", va="bottom", fontsize=12, fontweight="bold")`.
-- Panel descriptions: noun phrases of 6 words or fewer (`850 hPa wind`, `El Niño composite`), centered: `ax.text(0.5, 1.02, "850 hPa wind", transform=ax.transAxes, ha="center", va="bottom", fontsize=10)`. Letters, descriptions, and the vector key share one y per row. In a grid of variables × cases, write each case once above its column and each variable once left of its row instead of repeating them: `ax.set_ylabel` on rectangular projections, rotated `ax.text` on others, where the y-axis is hidden.
+- Panel descriptions: noun phrases of 6 words or fewer (`850 hPa wind`, `El Niño composite`), centered: `ax.text(0.5, 1.02, "850 hPa wind", transform=ax.transAxes, ha="center", va="bottom", fontsize=10)`. Letters, descriptions, and the vector key share one y per row; where a centered description would touch the key (panels under about 70 mm wide), left-align it just right of the letter. In a grid of variables × cases, write each case once above its column and each variable once left of its row instead of repeating them: `ax.set_ylabel` on rectangular projections, rotated `ax.text` on others, where the y-axis is hidden.
 - No `suptitle`, figure caption, default axis title, data stamp, or explanatory text inside the figure; interpretation goes to the caption or README.
 
 ### Maps
@@ -103,7 +106,7 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
   from cartopy.util import add_cyclic
   cyc, cyc_lon = add_cyclic(da.values, x=da["lon"].values, axis=-1)
   ```
-- Regions crossing 0° or 180°: before subsetting, convert longitudes to −180–180 (`(da.lon + 180) % 360 - 180`) or 0–360 (`da.lon % 360`) with `assign_coords`, then `sortby("lon")`.
+- Regions crossing 0° or 180°: before subsetting, convert longitudes with `assign_coords` to −180–180 (`(da.lon + 180) % 360 - 180`) for a region crossing 0°, or to 0–360 (`da.lon % 360`) for one crossing 180°, then `sortby("lon")`.
 - `ax.coastlines("110m", linewidth=0.5, color="0.2")`; `"50m"` only for panels spanning under about 60° of longitude, since its small islands speckle wider maps. No national borders unless scientifically needed.
 - Missing data shows grey, never white, which already means near zero: `ax.set_facecolor("0.85")`.
 - Rectangular projections take frame ticks at round values inside the frame and no interior gridlines; multi-panel maps label only the left column and bottom row:
@@ -116,6 +119,7 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
   ax.tick_params(labelleft=col == 0, labelbottom=row == nrows - 1)
   ```
 - Other projections keep thin gridlines, labeled the same way: `gl = ax.gridlines(draw_labels=True, linestyle="--", linewidth=0.4, color="0.5", alpha=0.6)`; `gl.top_labels = gl.right_labels = False; gl.left_labels = col == 0; gl.bottom_labels = row == nrows - 1`.
+- Polar maps spanning all longitudes take a circular frame (`import matplotlib.path as mpath`): `t = np.linspace(0, 2 * np.pi, 200); ax.set_boundary(mpath.Path(np.c_[np.sin(t), np.cos(t)] * 0.5 + 0.5), transform=ax.transAxes)`.
 - Study-region boxes: dashed red/blue, linewidth 1.2–2.0, high zorder.
 
 ### Vectors and Contours
@@ -125,6 +129,7 @@ Draw wind and flux vectors with Skyborn's `curly_vector`; it samples the field i
 ```python
 from skyborn.plot import curly_vector, curly_vector_key
 
+# after the trim loop (Layout and Panels)
 cv = curly_vector(ax, lon, lat, u, v, transform=ccrs.PlateCarree(),
                   density=0.5, ref_magnitude=10, ref_length=0.06,
                   color="#555555", linewidth=0.8, zorder=3)
@@ -133,25 +138,25 @@ key = curly_vector_key(ax, cv, U=10, units=r"m s$^{-1}$", labelpos="W",
                        width=0, height=0, padding=0, x=1.0, y=1.02,
                        arrow_props={"color": "#555555", "linewidth": 0.8},
                        text_props={"fontsize": 8})
-fig.canvas.draw()                    # after the final layout change
+fig.canvas.draw()
 key.x = 1.0 - key.patch.get_width()  # key arrow tip on the map's right edge
 ```
 
 - Pass `ref_magnitude` (an interpretable speed, also the key's `U`); without it each panel scales to its own maximum. Panels sharing one key must have equal widths and the same `ref_magnitude` and `ref_length`; otherwise give each panel its own key. Build the key from a panel whose maximum speed is at least `U`, since Skyborn caps arrow length at that maximum. For non-PlateCarree projections, `regrid_shape` evens out arrow spacing.
-- Mask weak vectors before plotting, since they render as stubs that clutter the map: below about 20% of `ref_magnitude`, and in composites and regressions also those failing the test. `speed = np.hypot(u, v); u, v = u.where(speed >= 2), v.where(speed >= 2)`.
+- Mask weak vectors before plotting, since they render as stubs that clutter the map: below about 20% of `ref_magnitude`, and in composites and regressions also those failing the test. `weak = np.hypot(u, v) < 2; u, v = np.where(weak, np.nan, u), np.where(weak, np.nan, v)`.
 - Pass `units` in mathtext; the default `"m/s"` breaks the unit rule.
-- One key at the top-right outside the map, on the letter/description baseline, styled like the field arrows.
+- One key at the top-right outside the map, on the letter/description baseline, styled like the field arrows. The layout does not see the key: on a panel with neither letter nor description, reserve its row before the trim loop with `ax.text(1, 1.02, " ", transform=ax.transAxes, va="bottom", fontsize=10)`.
 - Contours only when they add interpretation (zero lines, thresholds). Zero contour dark, 0.8–1.0 pt; others 0.4–0.6 pt with moderate alpha; label selected contours only.
 
 ### Significance
 
-Visible but subordinate to the field. Draw dots with `scatter` on a thinned grid, which keeps spacing, size, and grey level adjustable:
+Visible but subordinate to the field. Draw dots with Skyborn's `scatter`, which thins them evenly on the page, so they do not bunch toward the poles or between close pressure levels; do not subsample with `[::n]`. `density` sets the spacing:
 
 ```python
-sig = (p < 0.05)[::n, ::n]
-lon2d, lat2d = np.meshgrid(sig["lon"], sig["lat"])
-ax.scatter(lon2d[sig.values], lat2d[sig.values], s=3, c="0.2", linewidths=0,
-           transform=ccrs.PlateCarree())
+from skyborn.plot import scatter
+
+scatter(ax, lon, lat, where=(p < 0.05), s=3, c="0.2", linewidths=0,
+        transform=ccrs.PlateCarree())  # p on the (lat, lon) grid; after the trim loop
 ```
 
 Dots should never merge into dark patches or hide the field. Use low-saturation red/blue only when the sign of the response must be distinguished.
@@ -159,7 +164,7 @@ Dots should never merge into dark patches or hide the field. Use low-saturation 
 ### Other Figure Types
 
 - Time series: thin lines, zero or reference line for anomalies, uncertainty as shaded bands.
-- Cross-section / profile: pressure axis inverted (1000 hPa at the bottom); topography filled grey.
+- Cross-section / profile: pressure axis inverted (1000 hPa at the bottom); topography filled grey. For (v, ω) vectors, scale ω by a stated factor and keep its sign: `curly_vector` follows the axes, so ω < 0 already points up; negating it as for `quiver` flips the circulation.
 - Correlation matrices: diverging, centered at 0, limits `[-1, 1]`; significance as dots or outlines, not numbers in every cell.
 - EOF: diverging maps centered at 0; PCs normalized with a zero line; explained variance in the panel description; state the sign convention.
 - Scatter / regression: annotate r, slope, or p only when central to the result.
@@ -183,10 +188,10 @@ Review-revision (RR) catches visual defects and obvious data errors in each rend
 
 - Open the rendered PNG every iteration; reviewing code alone never counts.
 - Check it against Plot Standards and the checklist below, then classify: `PASS` (nothing left), `REVISE` (fix every visible issue that needs no new information, re-render once, repeat), or `BLOCKED` (needs a user decision or missing input, or the output is unreadable).
-- At least one iteration before `PASS`, at most 5. If not `PASS` by then, mark `BLOCKED` and list what remains in the README.
+- Inspect the PNG at least once before `PASS`; at most 5 `REVISE` rounds. If not `PASS` by then, mark `BLOCKED` and list what remains in the README.
 - Numbers in Plot Standards are starting values unless stated as limits: adjust line widths, densities, dot size and spacing, gaps, colorbar `pad` and `aspect`, and levels to what this figure needs.
 - Revise anything that would look out of place in a top-tier atmospheric-science journal, even when no rule fails.
-- Where subagents are available, let a fresh one that sees only the PNG and this section judge `PASS`; the author is a lenient reviewer.
+- Where subagents are available, let a fresh one that sees only the PNG, Plot Standards, and this section judge `PASS`; the author is a lenient reviewer.
 
 | Check | Pass when |
 |---|---|
