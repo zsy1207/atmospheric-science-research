@@ -22,7 +22,7 @@ New analyses run steps 1–7. Figure-only fixes use Patch Mode.
 ## Compute Rules
 
 - **Speed and efficiency** — Prefer packages and algorithms that improve computational efficiency, such as dask.
-- **Regridding** — `cdo remapcon` / xesmf `"conservative"` for precipitation and fluxes; `remapbil` / `"bilinear"` for smooth state variables (T, Z, u, v, q).
+- **Regridding** — `cdo remapcon` / xesmf `"conservative"` for precipitation and fluxes; `remapbil` / `"bilinear"` for smooth state variables (T, Z, u, v, q). Default to `cdo`; switch tool or method when the data calls for it.
 
 ## Plot Standards
 
@@ -44,6 +44,7 @@ plt.rcParams.update({
     "mathtext.rm": "sans",
     "mathtext.it": "sans:italic",
     "mathtext.bf": "sans:bold",
+    "mathtext.cal": "sans:italic",
     "mathtext.fallback": "stixsans",
     "axes.linewidth": 0.6,
     "xtick.major.width": 0.6,
@@ -86,6 +87,7 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
   for _ in range(3):  # a horizontal colorbar needs more than one pass
       fig.canvas.draw()
       fig.set_size_inches(fig.get_figwidth(), fig.get_tightbbox().height + 2 * pad)
+  fig.canvas.draw()  # settle the layout at the final size
   ```
 - Skyborn's `curly_vector` and `scatter` measure the axes when called, so call them last: after the trim loop on maps, elsewhere after the limits, axis inversion, and one `fig.canvas.draw()`. Earlier calls stretch arrows along one axis.
 - Panel letters: lower-case bold `a`, `b`, `c` at each panel's upper-left above the frame: `ax.text(0, 1.02, "a", transform=ax.transAxes, ha="left", va="bottom", fontsize=12, fontweight="bold")`.
@@ -100,11 +102,11 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 | Tropics and mid-latitude regional | `PlateCarree` (default); `LambertConformal` for mid-latitudes when justified |
 | Polar | `NorthPolarStereo` / `SouthPolarStereo` |
 
-- Data calls (`contourf`, `contour`, `pcolormesh`, `curly_vector`, `scatter`) take `transform=ccrs.PlateCarree()`; without it coordinates are read in the projection's own units and the field is silently misplaced. `add_geometries` takes `crs=ccrs.PlateCarree()`; panel text takes `transform=ax.transAxes`.
+- Data calls (`contourf`, `contour`, `pcolormesh`, `curly_vector`, `scatter`) take `transform=`, the CRS of the data's own coordinates: `ccrs.PlateCarree()` for lat/lon, the file's `grid_mapping` CRS for rotated or projected grids; without it coordinates are read in the projection's own units and the field is silently misplaced. `add_geometries` takes `crs=ccrs.PlateCarree()`; panel text takes `transform=ax.transAxes`.
 - Global fields need a cyclic point:
   ```python
   from cartopy.util import add_cyclic
-  cyc, cyc_lon = add_cyclic(da.values, x=da["lon"].values, axis=-1)
+  cyc, cyc_lon = add_cyclic(da.values, x=da["lon"].values, axis=da.get_axis_num("lon"))
   ```
 - Regions crossing 0° or 180°: before subsetting, convert longitudes with `assign_coords` to −180–180 (`(da.lon + 180) % 360 - 180`) for a region crossing 0°, or to 0–360 (`da.lon % 360`) for one crossing 180°, then `sortby("lon")`.
 - `ax.coastlines("110m", linewidth=0.5, color="0.2")`; `"50m"` only for panels spanning under about 60° of longitude, since its small islands speckle wider maps. No national borders unless scientifically needed.
@@ -119,7 +121,7 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
   ax.tick_params(labelleft=col == 0, labelbottom=row == nrows - 1)
   ```
 - Other projections keep thin gridlines, labeled the same way: `gl = ax.gridlines(draw_labels=True, linestyle="--", linewidth=0.4, color="0.5", alpha=0.6)`; `gl.top_labels = gl.right_labels = False; gl.left_labels = col == 0; gl.bottom_labels = row == nrows - 1`.
-- Polar maps spanning all longitudes take a circular frame (`import matplotlib.path as mpath`): `t = np.linspace(0, 2 * np.pi, 200); ax.set_boundary(mpath.Path(np.c_[np.sin(t), np.cos(t)] * 0.5 + 0.5), transform=ax.transAxes)`.
+- Polar maps spanning all longitudes take a circular frame (`import matplotlib.path as mpath`): `t = np.linspace(0, 2 * np.pi, 200); ax.set_boundary(mpath.Path(np.c_[np.sin(t), np.cos(t)] * 0.5 + 0.5), transform=ax.transAxes)`. Their gridlines also take `xlocs=np.arange(-180, 180, 60), ylocs=[40, 60, 80], x_inline=False, y_inline=True, rotate_labels=False`, and of the label sides only `gl.top_labels = False`: every meridian is labeled upright except the top one, which would hit the letter row.
 - Study-region boxes: dashed red/blue, linewidth 1.2–2.0, high zorder.
 
 ### Vectors and Contours
