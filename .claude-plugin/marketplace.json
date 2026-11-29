@@ -1,0 +1,28 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "atmospheric-science-research",
+  "owner": {
+    "name": "zsy1207"
+  },
+  "metadata": {
+    "description": "Claude skills for atmospheric and climate science research.",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "atmospheric-science-plotting",
+      "description": "Publication-grade plotting for atmospheric and climate science.",
+      "version": "1.0.0",
+      "author": {
+        "name": "zsy1207"
+      },
+      "homepage": "https://github.com/zsy1207/atmospheric-science-research",
+      "repository": "https://github.com/zsy1207/atmospheric-science-research",
+      "keywords": ["atmospheric-science", "climate", "plotting", "matplotlib", "cartopy"],
+      "category": "science",
+      "source": "./",
+      "strict": false,
+      "skills": ["./atmospheric-science-plotting"]
+    }
+  ]
+}
