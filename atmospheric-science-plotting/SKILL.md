@@ -147,7 +147,8 @@ ax.quiverkey(q, 1 - ref_len / w, 1.02 + 0.06 / h, ref, rf"{ref} m s$^{{-1}}$",
 
 - On non-rectangular projections, replace the strides with `regrid_shape`, the arrow count along the shorter side: `ax.quiver(lon, lat, u, v, regrid_shape=round(min(w, h) * 25.4 / 3.5), transform=ccrs.PlateCarree(), ...)`; regridding is slow, so first thin fields finer than 1°.
 - Comparable panels share `ref`, `ref_len`, and one key on the top-right panel; a panel with its own `ref` takes its own key.
-- Mask weak vectors, which render as stubs: below about 20% of `ref`, and in composites and regressions those where neither component passes the test. `weak = np.hypot(u, v) < 0.2 * ref; u, v = np.where(weak, np.nan, u), np.where(weak, np.nan, v)`. State both masks in the README.
+- Mask weak vectors, which render as stubs: below about 20% of `ref`. `weak = np.hypot(u, v) < 0.2 * ref; u, v = np.where(weak, np.nan, u), np.where(weak, np.nan, v)`.
+- In composites and regressions, vectors where neither component passes the test are grey: with `sig` true where either passes, pass it to `quiver` after `v`, thinned like the components, with `cmap=ListedColormap(["0.6", "0.2"]), clim=(0, 1)`.
 - The strides and `quiverkey` read the panel size: draw vectors after the trim loop on maps, elsewhere after one `fig.canvas.draw()`. The layout does not see the key: on a panel with neither letter nor description, reserve its row before the trim loop with `ax.text(1, 1.02, " ", transform=ax.transAxes, va="bottom", fontsize=10)`.
 - Contours: zero contour dark, 0.8–1.0 pt; others 0.4–0.6 pt with moderate alpha; label selected contours only.
 
