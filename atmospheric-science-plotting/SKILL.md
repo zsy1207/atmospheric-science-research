@@ -73,6 +73,7 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 
 - Diverging maps: symmetric `levels` with no level at 0, so the middle bin straddles 0 and is white (e.g. ±0.5, ±1, …); keep the colorbar's default equal-width bins and set ticks on the level boundaries, symmetric about 0, so 0 itself is not labeled. The default ticks are asymmetric; label every boundary, or every other one where labels would touch: `pos = np.asarray(levels)[len(levels) // 2::2]; cb.set_ticks(np.r_[-pos[::-1], pos])`.
 - `extend="both"` whenever values can exceed `levels`; `"max"` / `"min"` only when the other end of `levels` is the field's physical bound (0 for precipitation or speed): `contourf` leaves values beyond an unextended end unfilled, and they show as missing-data grey.
+- Fill smooth fields with `contourf`; use `pcolormesh` for fields with missing cells (land- or ocean-only), km-scale detail, or categories: `contourf` leaves a gap beside every missing cell.
 - Every `contourf` and `pcolormesh` takes `cmap = plt.get_cmap("RdBu_r")` and `norm=BoundaryNorm(levels, cmap.N, extend=extend)`; without the norm, uneven levels (the wide zero bin, precipitation steps) crowd into a few shades. `contourf` also takes `levels=levels, extend=extend`, or it leaves values beyond `levels` unfilled; `pcolormesh` rejects `extend`.
 - Comparable panels share `levels`, `cmap`, `norm`, `extend`. Never autoscale per panel. Set levels from domain knowledge; if the signal is washed out or saturated, inspect ranges and reset.
 - On a mostly dark fill (the low end of `viridis`), draw coastlines, vectors, and dots in white, or reverse the map (`viridis_r`).
@@ -102,7 +103,7 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 | Tropics and mid-latitude regional | `PlateCarree` (default); `LambertConformal` for mid-latitudes when justified |
 | Polar | `NorthPolarStereo` / `SouthPolarStereo` |
 
-- Data calls (`contourf`, `contour`, `pcolormesh`, `quiver`, `scatter`) take `transform=`, the CRS of the data's own coordinates: `ccrs.PlateCarree()` for lat/lon, the file's `grid_mapping` CRS for rotated or projected grids; without it coordinates are read in the projection's own units and the field is silently misplaced. `add_geometries` takes `crs=ccrs.PlateCarree()`; panel text takes `transform=ax.transAxes`.
+- Data calls (`contourf`, `contour`, `pcolormesh`, `quiver`, `scatter`) take `transform=`, the CRS of the data's own coordinates: `ccrs.PlateCarree()` for lat/lon, the file's `grid_mapping` CRS for rotated or projected grids; without it coordinates are read in the projection's own units and the field is silently misplaced. `add_geometries` takes its geometries' CRS as `crs=`; panel text takes `transform=ax.transAxes`.
 - Global fields need a cyclic point:
   ```python
   from cartopy.util import add_cyclic
@@ -112,7 +113,7 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 - Regions crossing 0° or 180°: before subsetting, convert longitudes with `assign_coords` to −180–180 (`(da.lon + 180) % 360 - 180`) for a region crossing 0°, or to 0–360 (`da.lon % 360`) for one crossing 180°, then `sortby("lon")`.
 - `ax.coastlines(res, linewidth=0.5, color="0.2")`: `"110m"` for global and hemispheric maps, `"50m"` for regional ones, `"10m"` for panels spanning under about 20° of longitude. No national borders unless scientifically needed.
 - Missing data shows grey, never white, which already means near zero: `ax.set_facecolor("0.85")`.
-- Rectangular projections take frame ticks at round values inside the frame and no interior gridlines. Panels sharing one extent label only the left column and bottom row; panels with their own extent label each. On `central_longitude=180`, write `lon_ticks` in 0–360: −180…180 leaves the right edge unlabeled.
+- Rectangular projections take frame ticks at round values within the map's extent, and no interior gridlines. Panels sharing one extent label only the left column and bottom row; panels with their own extent label each. On `central_longitude=180`, write `lon_ticks` in 0–360: −180…180 leaves the right edge unlabeled.
   ```python
   from cartopy.mpl.ticker import LatitudeFormatter, LongitudeFormatter
   ax.set_xticks(lon_ticks, crs=ccrs.PlateCarree())
@@ -122,7 +123,7 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
   ax.tick_params(labelleft=col == 0, labelbottom=row == nrows - 1)
   ```
 - Other projections keep thin gridlines, labeled the same way: `gl = ax.gridlines(draw_labels=True, x_inline=False, y_inline=False, rotate_labels=False, linestyle="--", linewidth=0.4, color="0.5", alpha=0.6)`; `gl.top_labels = gl.right_labels = False; gl.left_labels = col == 0; gl.bottom_labels = row == nrows - 1`.
-- Polar maps spanning all longitudes take a circular frame (`import matplotlib.path as mpath`): `t = np.linspace(0, 2 * np.pi, 200); ax.set_boundary(mpath.Path(np.c_[np.sin(t), np.cos(t)] * 0.5 + 0.5), transform=ax.transAxes)`. Their gridlines also take `xlocs=np.arange(-180, 180, 60), ylocs=[40, 60, 80]` and `y_inline=True`, and of the label sides only `gl.top_labels = False`: every meridian is labeled upright except the top one, which would hit the letter row.
+- Polar maps spanning all longitudes take a circular frame (`import matplotlib.path as mpath`): `t = np.linspace(0, 2 * np.pi, 200); ax.set_boundary(mpath.Path(np.c_[np.sin(t), np.cos(t)] * 0.5 + 0.5), transform=ax.transAxes)`. Their gridlines also take `xlocs=np.arange(-180, 180, 60), ylocs=[40, 60, 80]` (negated on `SouthPolarStereo`) and `y_inline=True`, and of the label sides only `gl.top_labels = False`: every meridian is labeled upright except the top one, which would hit the letter row.
 
 ### Vectors and Contours
 
@@ -132,9 +133,10 @@ Draw wind and flux vectors with `quiver`, scaled in inches so a speed has one le
 # after the trim loop (Layout and Panels)
 w, h = ax.get_position().size * fig.get_size_inches()  # panel size in inches
 ref, ref_len = 10, 0.2  # reference speed; its length in inches (5 mm)
-n = max(1, round(lon.size * 3.5 / (w * 25.4)))  # 3.5 mm apart; lon and lat span the panel
-s = slice(n // 2, None, n)
-q = ax.quiver(lon[s], lat[s], u[s, s], v[s, s], transform=ccrs.PlateCarree(),
+nx = max(1, round(lon.size * 3.5 / (w * 25.4)))  # 3.5 mm apart; lon and lat span the panel
+ny = max(1, round(lat.size * 3.5 / (h * 25.4)))
+sx, sy = slice(nx // 2, None, nx), slice(ny // 2, None, ny)
+q = ax.quiver(lon[sx], lat[sy], u[sy, sx], v[sy, sx], transform=ccrs.PlateCarree(),
               scale=ref / ref_len, scale_units="inches", units="inches", width=0.008,
               headwidth=4, headlength=5, headaxislength=4, pivot="mid",
               color="0.2", zorder=3)
@@ -143,10 +145,10 @@ ax.quiverkey(q, 1 - ref_len / w, 1.02 + 0.06 / h, ref, rf"{ref} m s$^{{-1}}$",
              fontproperties={"size": 8})  # arrow tip on the panel's right edge
 ```
 
-- On non-rectangular projections, replace the stride with `regrid_shape`, the arrow count along the shorter side: `ax.quiver(lon, lat, u, v, regrid_shape=round(min(w, h) * 25.4 / 3.5), transform=ccrs.PlateCarree(), ...)`; regridding is slow, so first thin fields finer than 1°.
+- On non-rectangular projections, replace the strides with `regrid_shape`, the arrow count along the shorter side: `ax.quiver(lon, lat, u, v, regrid_shape=round(min(w, h) * 25.4 / 3.5), transform=ccrs.PlateCarree(), ...)`; regridding is slow, so first thin fields finer than 1°.
 - Comparable panels share `ref`, `ref_len`, and one key on the top-right panel; a panel with its own `ref` takes its own key.
-- Mask weak vectors, which render as stubs: below about 20% of `ref`, and in composites and regressions those where neither component passes the test. `weak = np.hypot(u, v) < 0.2 * ref; u, v = np.where(weak, np.nan, u), np.where(weak, np.nan, v)`.
-- The stride and `quiverkey` read the panel size: draw vectors after the trim loop on maps, elsewhere after one `fig.canvas.draw()`. The layout does not see the key: on a panel with neither letter nor description, reserve its row before the trim loop with `ax.text(1, 1.02, " ", transform=ax.transAxes, va="bottom", fontsize=10)`.
+- Mask weak vectors, which render as stubs: below about 20% of `ref`, and in composites and regressions those where neither component passes the test. `weak = np.hypot(u, v) < 0.2 * ref; u, v = np.where(weak, np.nan, u), np.where(weak, np.nan, v)`. State both masks in the README.
+- The strides and `quiverkey` read the panel size: draw vectors after the trim loop on maps, elsewhere after one `fig.canvas.draw()`. The layout does not see the key: on a panel with neither letter nor description, reserve its row before the trim loop with `ax.text(1, 1.02, " ", transform=ax.transAxes, va="bottom", fontsize=10)`.
 - Contours: zero contour dark, 0.8–1.0 pt; others 0.4–0.6 pt with moderate alpha; label selected contours only.
 
 ### Significance
@@ -154,23 +156,29 @@ ax.quiverkey(q, 1 - ref_len / w, 1.02 + 0.06 / h, ref, rf"{ref} m s$^{{-1}}$",
 Visible but subordinate to the field. Stipple significant areas with whole dots on a lattice fixed on the page, so they stay evenly spaced on every projection and between close pressure levels:
 
 ```python
-from scipy.interpolate import RegularGridInterpolator
+from scipy.interpolate import RegularGridInterpolator, griddata
 
 def stipple(ax, x, y, sig, spacing=1.5, transform=None, **kwargs):
-    """Dots `spacing` mm apart on the page wherever the boolean sig(y, x) is True."""
+    """Dots `spacing` mm apart on the page wherever the boolean sig(y, x) is True; x, y 1-D, or 2-D on maps."""
     w, h = ax.get_position().size * ax.figure.get_size_inches() * 25.4  # panel, mm
     gx, gy = np.meshgrid(np.arange(spacing / 2, w, spacing) / w,
                          np.arange(spacing / 2, h, spacing * 0.866) / h)
     gx[1::2] += spacing / 2 / w  # stagger alternate rows
     px, py = ax.transData.inverted().transform(
         ax.transAxes.transform(np.c_[gx.ravel(), gy.ravel()])).T
-    qx, qy = px, py
-    if transform is not None:  # map: from the projection to the data's lon/lat
-        qx, qy = transform.transform_points(ax.projection, px, py)[:, :2].T
-        qx = (qx - np.min(x)) % 360 + np.min(x)
-    look = RegularGridInterpolator((y, x), sig.astype(float), method="nearest",
-                                   bounds_error=False, fill_value=0)
-    on = look(np.c_[qy, qx]) > 0.5
+    if np.ndim(x) == 2:  # curvilinear grid (WRF, ocean models): look up on the map itself
+        g = ax.projection.transform_points(transform, x, y)[..., :2].reshape(-1, 2)
+        ok = np.isfinite(g).all(axis=1)
+        on = griddata(g[ok], sig.ravel()[ok].astype(float), (px, py)) > 0.5
+    else:
+        qx, qy = px, py
+        if transform is not None:  # map: from the projection to the data's own coordinates
+            qx, qy = transform.transform_points(ax.projection, px, py)[:, :2].T
+            if np.ptp(transform.x_limits) == 360:  # degrees: wrap into the data's longitudes
+                qx = (qx - np.min(x)) % 360 + np.min(x)
+        look = RegularGridInterpolator((y, x), sig.astype(float), method="nearest",
+                                       bounds_error=False, fill_value=0)
+        on = look(np.c_[qy, qx]) > 0.5
     return ax.scatter(px[on], py[on], **{"s": 1.5, "c": "0.2", "linewidths": 0, **kwargs})
 
 # after the trim loop (Layout and Panels)
@@ -184,7 +192,7 @@ stipple(ax, lon, lat, p < 0.05, transform=ccrs.PlateCarree())  # p on the (lat, 
 ### Other Figure Types
 
 - Time series: thin lines, zero or reference line for anomalies, uncertainty as shaded bands.
-- Cross-section / profile: pressure axis inverted (1000 hPa at the bottom); topography filled grey. For (v, ω) vectors, plot `-omega * factor` with a stated factor: `quiver` draws positive values upward on the page whichever way the axis runs, so ascent (ω < 0) then points up. Take arrows from levels evenly spaced on the axis, e.g. every 100 hPa: `k = np.abs(lev[:, None] - np.arange(1000, 99, -100)).argmin(axis=0); ax.quiver(lat[s], lev[k], v[k][:, s], -omega[k][:, s] * factor, ...)`.
+- Cross-section / profile: pressure axis inverted (1000 hPa at the bottom); topography filled grey. For (v, ω) vectors, plot `-omega * factor` with a stated factor: `quiver` draws positive values upward on the page whichever way the axis runs, so ascent (ω < 0) then points up. Take arrows from levels evenly spaced on the axis, e.g. every 100 hPa: `k = np.unique(np.abs(lev[:, None] - np.arange(1000, 99, -100)).argmin(axis=0)); ax.quiver(lat[sx], lev[k], v[k][:, sx], -omega[k][:, sx] * factor, ...)`.
 - Correlation matrices: diverging, centered at 0, limits `[-1, 1]`; significance as dots or outlines, not numbers in every cell.
 - EOF: diverging maps centered at 0; PCs normalized with a zero line; explained variance in the panel description; state the sign convention.
 - Scatter / regression: annotate r, slope, or p only when central to the result.
