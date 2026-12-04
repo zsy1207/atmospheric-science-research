@@ -79,7 +79,7 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 
 ### Layout and Panels
 
-- Always create figures with `dpi=600`, so the vector key is measured at the export resolution, and `layout="compressed"` for map grids or `layout="constrained"` otherwise; use `GridSpec` / `subplot_mosaic` inside it for 3+ panels or shared colorbars.
+- Always create figures with `dpi=600` and `layout="compressed"` for map grids or `layout="constrained"` otherwise; use `GridSpec` / `subplot_mosaic` inside it for 3+ panels or shared colorbars.
 - Maps have a fixed aspect: a figure too tall leaves white bands between rows, one too short leaves them between columns. Create the figure at the 228 mm limit under `"compressed"`; once every panel's extent, fill, colorbar, and text is set, set the gaps and trim the height to the content:
   ```python
   pad = 0.08  # inches around each panel: about 4 mm between panels
@@ -89,7 +89,6 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
       fig.set_size_inches(fig.get_figwidth(), fig.get_tightbbox().height + 2 * pad)
   fig.canvas.draw()  # settle the layout at the final size
   ```
-- Skyborn's `curly_vector` and `scatter` measure the axes when called, so call them last: after the trim loop on maps, elsewhere after the limits, axis inversion, and one `fig.canvas.draw()`. Earlier calls stretch arrows along one axis.
 - Panel letters: lower-case bold `a`, `b`, `c` at each panel's upper-left above the frame: `ax.text(0, 1.02, "a", transform=ax.transAxes, ha="left", va="bottom", fontsize=12, fontweight="bold")`.
 - Panel descriptions: noun phrases of 6 words or fewer (`850 hPa wind`, `El Niño composite`), centered: `ax.text(0.5, 1.02, "850 hPa wind", transform=ax.transAxes, ha="center", va="bottom", fontsize=10)`. Letters, descriptions, and the vector key share one y per row; where a centered description would touch the key (panels under about 70 mm wide), left-align it just right of the letter. In a grid of variables × cases, write each case once above its column and each variable once left of its row instead of repeating them: `ax.set_ylabel` on rectangular projections, rotated `ax.text` on others, where the y-axis is hidden.
 - No `suptitle`, figure caption, default axis title, data stamp, or explanatory text inside the figure; interpretation goes to the caption or README.
@@ -102,12 +101,13 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 | Tropics and mid-latitude regional | `PlateCarree` (default); `LambertConformal` for mid-latitudes when justified |
 | Polar | `NorthPolarStereo` / `SouthPolarStereo` |
 
-- Data calls (`contourf`, `contour`, `pcolormesh`, `curly_vector`, `scatter`) take `transform=`, the CRS of the data's own coordinates: `ccrs.PlateCarree()` for lat/lon, the file's `grid_mapping` CRS for rotated or projected grids; without it coordinates are read in the projection's own units and the field is silently misplaced. `add_geometries` takes `crs=ccrs.PlateCarree()`; panel text takes `transform=ax.transAxes`.
+- Data calls (`contourf`, `contour`, `pcolormesh`, `quiver`, `scatter`) take `transform=`, the CRS of the data's own coordinates: `ccrs.PlateCarree()` for lat/lon, the file's `grid_mapping` CRS for rotated or projected grids; without it coordinates are read in the projection's own units and the field is silently misplaced. `add_geometries` takes `crs=ccrs.PlateCarree()`; panel text takes `transform=ax.transAxes`.
 - Global fields need a cyclic point:
   ```python
   from cartopy.util import add_cyclic
   cyc, cyc_lon = add_cyclic(da.values, x=da["lon"].values, axis=da.get_axis_num("lon"))
   ```
+- On `Robinson`, every `contourf`, fill and hatching alike, takes 2-D coordinates and `transform_first=True`; without it cartopy can fill the wrong side of a contour: `lon2d, lat2d = np.meshgrid(cyc_lon, lat)`, then `ax.contourf(lon2d, lat2d, cyc, ..., transform=ccrs.PlateCarree(), transform_first=True)`.
 - Regions crossing 0° or 180°: before subsetting, convert longitudes with `assign_coords` to −180–180 (`(da.lon + 180) % 360 - 180`) for a region crossing 0°, or to 0–360 (`da.lon % 360`) for one crossing 180°, then `sortby("lon")`.
 - `ax.coastlines("110m", linewidth=0.5, color="0.2")`; `"50m"` only for panels spanning under about 60° of longitude, since its small islands speckle wider maps. No national borders unless scientifically needed.
 - Missing data shows grey, never white, which already means near zero: `ax.set_facecolor("0.85")`.
@@ -126,47 +126,55 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 
 ### Vectors and Contours
 
-Draw wind and flux vectors with Skyborn's `curly_vector`; it samples the field itself, so do not subsample with `[::n]`. Tune density, arrow length, line width, and the key until the flow reads clearly at print size.
+Draw wind and flux vectors with `quiver`, scaled in inches, so a given speed has the same length on the page in every panel. Thin the field to one arrow every 3–4 mm: about 25 across an 85 mm panel, 50 across a 170 mm one. Take `ref`, a round speed near the largest on the panel, and draw it about 1.5 arrow spacings long; arrows then read clearly and rarely overlap.
 
 ```python
-from skyborn.plot import curly_vector, curly_vector_key
+ref, ref_len = 10, 0.2  # reference speed in data units; its length in inches (5 mm)
+n = max(1, round(lon.size / 25))  # lon and lat span the panel; 25 arrows across
+s = slice(n // 2, None, n)
+q = ax.quiver(lon[s], lat[s], u[s, s], v[s, s], transform=ccrs.PlateCarree(),
+              scale=ref / ref_len, scale_units="inches", units="inches", width=0.008,
+              headwidth=4, headlength=5, headaxislength=4, pivot="mid",
+              color="0.2", zorder=3)
 
 # after the trim loop (Layout and Panels)
-cv = curly_vector(ax, lon, lat, u, v, transform=ccrs.PlateCarree(),
-                  density=0.5, ref_magnitude=10, ref_length=0.06,
-                  color="#555555", linewidth=0.8, zorder=3)
-key = curly_vector_key(ax, cv, U=10, units=r"m s$^{-1}$", labelpos="W",
-                       frameon=False, show_description=False,
-                       width=0, height=0, padding=0, x=1.0, y=1.02,
-                       arrow_props={"color": "#555555", "linewidth": 0.8},
-                       text_props={"fontsize": 8})
-fig.canvas.draw()
-key.x = 1.0 - key.patch.get_width()  # key arrow tip on the map's right edge
+w, h = ax.get_position().size * fig.get_size_inches()  # panel size in inches
+ax.quiverkey(q, 1 - ref_len / w, 1.02 + 0.06 / h, ref, rf"{ref} m s$^{{-1}}$",
+             labelpos="W", labelsep=0.04, coordinates="axes",
+             fontproperties={"size": 8})  # arrow tip on the panel's right edge
 ```
 
-- Pass `ref_magnitude` (an interpretable speed, also the key's `U`); without it each panel scales to its own maximum. Panels sharing one key must have equal widths and the same `ref_magnitude` and `ref_length`; otherwise give each panel its own key. Build the key from a panel whose maximum speed is at least `U`, since Skyborn caps arrow length at that maximum. For non-PlateCarree projections, `regrid_shape` evens out arrow spacing.
-- Mask weak vectors before plotting, since they render as stubs that clutter the map: below about 20% of `ref_magnitude`, and in composites and regressions also those failing the test. `weak = np.hypot(u, v) < 2; u, v = np.where(weak, np.nan, u), np.where(weak, np.nan, v)`.
-- Pass `units` in mathtext; the default `"m/s"` breaks the unit rule.
-- One key at the top-right outside the map, on the letter/description baseline, styled like the field arrows. The layout does not see the key: on a panel with neither letter nor description, reserve its row before the trim loop with `ax.text(1, 1.02, " ", transform=ax.transAxes, va="bottom", fontsize=10)`.
+- The stride suits a regular lat/lon grid on a rectangular projection. On other projections pass the field unsliced with `regrid_shape=20`, the number of arrows along the panel's shorter side, after `set_extent`; cartopy then spaces the arrows evenly on the page. Regridding is slow, so first thin fields finer than 1° to about 1°.
+- Comparable panels share `ref` and `ref_len` and take one key, on the top-right panel; a panel with its own `ref` takes its own key.
+- Mask weak vectors before plotting, since they render as stubs that clutter the map: below about 20% of `ref`, and in composites and regressions also those where neither component passes the test. `weak = np.hypot(u, v) < 0.2 * ref; u, v = np.where(weak, np.nan, u), np.where(weak, np.nan, v)`.
+- The key sits at the top-right outside the panel, on the letter/description row, styled like the field arrows; its label is `ref` with units in mathtext. `quiverkey` reads the panel size, so call it after the trim loop on maps, elsewhere after one `fig.canvas.draw()`. The layout does not see the key: on a panel with neither letter nor description, reserve its row before the trim loop with `ax.text(1, 1.02, " ", transform=ax.transAxes, va="bottom", fontsize=10)`.
 - Contours only when they add interpretation (zero lines, thresholds). Zero contour dark, 0.8–1.0 pt; others 0.4–0.6 pt with moderate alpha; label selected contours only.
 
 ### Significance
 
-Visible but subordinate to the field. Draw dots with Skyborn's `scatter`, which thins them evenly on the page, so they do not bunch toward the poles or between close pressure levels; do not subsample with `[::n]`. `density` sets the spacing:
+Visible but subordinate to the field. Mark significant areas with dot hatching; the pattern is fixed on the page, so dots stay evenly spaced on every projection and between close pressure levels:
 
 ```python
-from skyborn.plot import scatter
-
-scatter(ax, lon, lat, where=(p < 0.05), s=3, c="0.2", linewidths=0,
-        transform=ccrs.PlateCarree())  # p on the (lat, lon) grid; after the trim loop
+plt.rcParams.update({"hatch.color": "0.2", "hatch.linewidth": 0.3})  # before plotting
+ax.contourf(lon, lat, sig.astype(float), levels=[0.5, 1.5], colors="none",
+            hatches=["..."], transform=ccrs.PlateCarree())  # sig: boolean on (lat, lon)
 ```
 
-Dots should never merge into dark patches or hide the field. Use low-saturation red/blue only when the sign of the response must be distinguished.
+- Each `.` in the hatch string adds 6 rows of dots per inch: `"..."` spaces dots about 1.4 mm apart, `".."` 2.1 mm, `"...."` 1.1 mm. `hatch.linewidth` sets the dot size. Dots should never merge into dark patches or hide the field.
+- Global fields take the cyclic point on `sig.astype(float)` too.
+- `sig` comes from the compute script: a two-sided test at the 0.05 level, with the effective sample size where the series are autocorrelated. A map tests thousands of grid points at once, so control the false discovery rate (Wilks 2016) instead of thresholding each p-value at 0.05:
+  ```python
+  from scipy.stats import false_discovery_control
+  ok = np.isfinite(p)
+  sig = np.zeros(p.shape, bool)
+  sig[ok] = false_discovery_control(p[ok]) <= 0.10  # about 0.05 field-wide for spatially correlated fields
+  ```
+- The README names the test, the level, and the false discovery rate control.
 
 ### Other Figure Types
 
 - Time series: thin lines, zero or reference line for anomalies, uncertainty as shaded bands.
-- Cross-section / profile: pressure axis inverted (1000 hPa at the bottom); topography filled grey. For (v, ω) vectors, scale ω by a stated factor and keep its sign: `curly_vector` follows the axes, so ω < 0 already points up; negating it as for `quiver` flips the circulation.
+- Cross-section / profile: pressure axis inverted (1000 hPa at the bottom); topography filled grey. For (v, ω) vectors, plot `-omega * factor` with a stated factor: `quiver` draws positive values upward on the page whichever way the axis runs, so ascent (ω < 0) then points up. Take arrows from levels evenly spaced on the axis, e.g. every 100 hPa.
 - Correlation matrices: diverging, centered at 0, limits `[-1, 1]`; significance as dots or outlines, not numbers in every cell.
 - EOF: diverging maps centered at 0; PCs normalized with a zero line; explained variance in the panel description; state the sign convention.
 - Scatter / regression: annotate r, slope, or p only when central to the result.
@@ -201,8 +209,8 @@ Review-revision (RR) catches visual defects and obvious data errors in each rend
 | Panels | Bold letters, short centered descriptions, and the vector key on one baseline |
 | Colormap | The variable's row in the table, with explicit `levels`; white bin straddles 0 on diverging maps; `extend` set; signal neither washed out nor saturated; comparable panels share one scale |
 | Maps | Coastlines; lat/lon labels on the left column and bottom row only; missing data grey; no dateline seam |
-| Vectors | Readable density; no weak-wind stubs; one key at top-right with its tip on the right edge |
-| Significance | Visible but subordinate to the field |
+| Vectors | Arrows evenly spaced and rarely overlapping; no weak-wind stubs; one key at top-right with its tip on the right edge |
+| Significance | Small, evenly spaced dots on the significant areas only; visible but subordinate to the field |
 | Layout | Panels fill the canvas with even gaps of a few mm; colorbar easy to read and close to the panels; no overlap |
 | Physics | Plausible values, units, and signs, consistent with the ranges printed at compute time; pressure axis inverted |
 | Overall | A high-quality scientific figure fit for a top-tier atmospheric-science journal |
