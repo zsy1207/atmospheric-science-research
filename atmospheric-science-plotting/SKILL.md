@@ -126,11 +126,11 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 
 ### Vectors and Contours
 
-Draw wind and flux vectors with `quiver`, scaled in inches, so a given speed has the same length on the page in every panel. Thin the field to one arrow every 3–4 mm: about 25 across an 85 mm panel, 50 across a 170 mm one. Take `ref`, a round speed near the largest on the panel, and draw it about 1.5 arrow spacings long; arrows then read clearly and rarely overlap.
+Draw wind and flux vectors with `quiver`, scaled in inches so a speed has one length on the page in every panel. One arrow every 3–4 mm, about 25 across an 85 mm panel; `ref`, a round speed near the panel's largest, about 1.5 arrow spacings long.
 
 ```python
-ref, ref_len = 10, 0.2  # reference speed in data units; its length in inches (5 mm)
-n = max(1, round(lon.size / 25))  # lon and lat span the panel; 25 arrows across
+ref, ref_len = 10, 0.2  # reference speed; its length in inches (5 mm)
+n = max(1, round(lon.size / 25))  # lon and lat span the panel
 s = slice(n // 2, None, n)
 q = ax.quiver(lon[s], lat[s], u[s, s], v[s, s], transform=ccrs.PlateCarree(),
               scale=ref / ref_len, scale_units="inches", units="inches", width=0.008,
@@ -144,15 +144,15 @@ ax.quiverkey(q, 1 - ref_len / w, 1.02 + 0.06 / h, ref, rf"{ref} m s$^{{-1}}$",
              fontproperties={"size": 8})  # arrow tip on the panel's right edge
 ```
 
-- The stride suits a regular lat/lon grid on a rectangular projection. On other projections pass the field unsliced with `regrid_shape=20`, the number of arrows along the panel's shorter side, after `set_extent`; cartopy then spaces the arrows evenly on the page. Regridding is slow, so first thin fields finer than 1° to about 1°.
-- Comparable panels share `ref` and `ref_len` and take one key, on the top-right panel; a panel with its own `ref` takes its own key.
-- Mask weak vectors before plotting, since they render as stubs that clutter the map: below about 20% of `ref`, and in composites and regressions also those where neither component passes the test. `weak = np.hypot(u, v) < 0.2 * ref; u, v = np.where(weak, np.nan, u), np.where(weak, np.nan, v)`.
-- The key sits at the top-right outside the panel, on the letter/description row, styled like the field arrows; its label is `ref` with units in mathtext. `quiverkey` reads the panel size, so call it after the trim loop on maps, elsewhere after one `fig.canvas.draw()`. The layout does not see the key: on a panel with neither letter nor description, reserve its row before the trim loop with `ax.text(1, 1.02, " ", transform=ax.transAxes, va="bottom", fontsize=10)`.
+- On non-rectangular projections, replace the stride with `regrid_shape=20` (arrows along the shorter side), after `set_extent`; regridding is slow, so first thin fields finer than 1°.
+- Comparable panels share `ref`, `ref_len`, and one key on the top-right panel; a panel with its own `ref` takes its own key.
+- Mask weak vectors, which render as stubs: below about 20% of `ref`, and in composites and regressions those where neither component passes the test. `weak = np.hypot(u, v) < 0.2 * ref; u, v = np.where(weak, np.nan, u), np.where(weak, np.nan, v)`.
+- `quiverkey` reads the panel size: call it after the trim loop on maps, elsewhere after one `fig.canvas.draw()`. The layout does not see the key: on a panel with neither letter nor description, reserve its row before the trim loop with `ax.text(1, 1.02, " ", transform=ax.transAxes, va="bottom", fontsize=10)`.
 - Contours only when they add interpretation (zero lines, thresholds). Zero contour dark, 0.8–1.0 pt; others 0.4–0.6 pt with moderate alpha; label selected contours only.
 
 ### Significance
 
-Visible but subordinate to the field. Stipple significant areas with whole dots on a lattice fixed on the page: they stay evenly spaced on every projection and between close pressure levels, and none is cut at the edge of an area.
+Visible but subordinate to the field. Stipple significant areas with whole dots on a lattice fixed on the page, so they stay evenly spaced on every projection and between close pressure levels:
 
 ```python
 from scipy.interpolate import RegularGridInterpolator
@@ -178,10 +178,9 @@ def stipple(ax, x, y, sig, spacing=1.5, transform=None, **kwargs):
 stipple(ax, lon, lat, p < 0.05, transform=ccrs.PlateCarree())  # p on the (lat, lon) grid
 ```
 
-- `spacing` sets the dot spacing in mm and `s` the dot area in pt². Dots should never merge into dark patches or hide the field.
-- `stipple` reads the panel size and the axis limits, so call it last: after the trim loop on maps, elsewhere after the limits, axis scale and inversion, and one `fig.canvas.draw()`. Off maps, omit `transform`: `stipple(ax, lat, lev, p < 0.05)`.
-- Global maps take the cyclic point on the mask too: `add_cyclic(p < 0.05, x=lon, axis=1)`.
-- Use the effective sample size in the test where the series are autocorrelated. The README names the test and the level.
+- `spacing` is the dot spacing in mm, `s` the dot area in pt². Dots should never merge into dark patches or hide the field.
+- `stipple` reads the panel size and axis limits: call it after the trim loop on maps, elsewhere after the limits, axis inversion, and one `fig.canvas.draw()`. Off maps, omit `transform`.
+- Global maps take the cyclic point on the mask too.
 
 ### Other Figure Types
 
