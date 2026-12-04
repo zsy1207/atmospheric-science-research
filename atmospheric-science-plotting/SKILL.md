@@ -144,7 +144,7 @@ ax.quiverkey(q, 1 - ref_len / w, 1.02 + 0.06 / h, ref, rf"{ref} m s$^{{-1}}$",
              fontproperties={"size": 8})  # arrow tip on the panel's right edge
 ```
 
-- On non-rectangular projections, replace the stride with `regrid_shape=20` (arrows along the shorter side), after `set_extent`; regridding is slow, so first thin fields finer than 1°.
+- On non-rectangular projections, replace the stride with `regrid_shape=20` (arrows along the shorter side), after `set_extent`: `ax.quiver(lon, lat, u, v, regrid_shape=20, transform=ccrs.PlateCarree(), ...)`; regridding is slow, so first thin fields finer than 1°.
 - Comparable panels share `ref`, `ref_len`, and one key on the top-right panel; a panel with its own `ref` takes its own key.
 - Mask weak vectors, which render as stubs: below about 20% of `ref`, and in composites and regressions those where neither component passes the test. `weak = np.hypot(u, v) < 0.2 * ref; u, v = np.where(weak, np.nan, u), np.where(weak, np.nan, v)`.
 - `quiverkey` reads the panel size: call it after the trim loop on maps, elsewhere after one `fig.canvas.draw()`. The layout does not see the key: on a panel with neither letter nor description, reserve its row before the trim loop with `ax.text(1, 1.02, " ", transform=ax.transAxes, va="bottom", fontsize=10)`.
@@ -179,13 +179,13 @@ stipple(ax, lon, lat, p < 0.05, transform=ccrs.PlateCarree())  # p on the (lat, 
 ```
 
 - `spacing` is the dot spacing in mm, `s` the dot area in pt². Dots should never merge into dark patches or hide the field.
-- `stipple` reads the panel size and axis limits: call it after the trim loop on maps, elsewhere after the limits, axis inversion, and one `fig.canvas.draw()`. Off maps, omit `transform`.
-- Global maps take the cyclic point on the mask too.
+- `stipple` reads the panel size and axis limits: call it after the trim loop on maps, elsewhere after the limits, axis inversion, and one `fig.canvas.draw()`. Off maps, omit `transform`: `stipple(ax, lat, lev, p < 0.05)`.
+- Global maps take the cyclic point on the mask too, with its longitudes: `sig, cyc_lon = add_cyclic(p < 0.05, x=lon, axis=1); stipple(ax, cyc_lon, lat, sig, transform=ccrs.PlateCarree())`.
 
 ### Other Figure Types
 
 - Time series: thin lines, zero or reference line for anomalies, uncertainty as shaded bands.
-- Cross-section / profile: pressure axis inverted (1000 hPa at the bottom); topography filled grey. For (v, ω) vectors, plot `-omega * factor` with a stated factor: `quiver` draws positive values upward on the page whichever way the axis runs, so ascent (ω < 0) then points up. Take arrows from levels evenly spaced on the axis, e.g. every 100 hPa.
+- Cross-section / profile: pressure axis inverted (1000 hPa at the bottom); topography filled grey. For (v, ω) vectors, plot `-omega * factor` with a stated factor: `quiver` draws positive values upward on the page whichever way the axis runs, so ascent (ω < 0) then points up. Take arrows from levels evenly spaced on the axis, e.g. every 100 hPa: `k = np.abs(lev[:, None] - np.arange(1000, 99, -100)).argmin(axis=0); ax.quiver(lat[s], lev[k], v[k][:, s], -omega[k][:, s] * factor, ...)`.
 - Correlation matrices: diverging, centered at 0, limits `[-1, 1]`; significance as dots or outlines, not numbers in every cell.
 - EOF: diverging maps centered at 0; PCs normalized with a zero line; explained variance in the panel description; state the sign convention.
 - Scatter / regression: annotate r, slope, or p only when central to the result.
