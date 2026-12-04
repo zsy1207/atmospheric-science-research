@@ -62,19 +62,20 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 
 | Field | Colormap |
 |---|---|
-| Temperature, SST, height, SLP, heat flux, radiation: anomaly, difference, trend, regression, correlation | `RdBu_r` (warm / high is red); or `cmaps.BlueWhiteOrangeRed`, `cmaps.hotcold_18lev`, `bwr` |
+| Temperature, SST, height, SLP, heat flux, radiation: anomaly, difference, trend, regression, correlation | `RdBu_r` (warm / high is red); or `bwr` |
 | Precipitation, humidity, soil moisture, cloud: the same signed quantities | `BrBG` (wet is green); `BrBG_r` when positive means drying, e.g. moisture-flux divergence |
 | Raw u, v, ω, vorticity, divergence, streamfunction, net radiation | `RdBu_r`; `PuOr_r` or `PRGn` when the figure already uses `RdBu_r` for another variable |
 | Raw temperature, heatwave metrics | `YlOrRd` |
-| Raw precipitation | `cmaps.precip3_16lev` or `YlGnBu` |
-| Raw humidity, precipitable water, cloud | `YlGnBu` |
-| Wind speed, variance, other magnitudes | `viridis` or `plasma` |
+| Raw precipitation, humidity, precipitable water, cloud | `YlGnBu` |
+| Wind speed, variance | `viridis` or `plasma` |
 | Raw height, SLP | line contours, not a fill |
+| Any other field | the colormap conventional for it in the literature |
 
-- Diverging maps: symmetric `levels` with no level at 0, so the middle bin straddles 0 and is white (e.g. ±0.5, ±1, …); keep the colorbar's default equal-width bins and put ticks on the level boundaries, so 0 itself is not labeled.
-- `extend="both"` whenever values can exceed `levels`; `"max"` / `"min"` when one tail is physically closed.
-- Every `contourf` and `pcolormesh` takes `norm=BoundaryNorm(levels, cmap.N, extend=extend)`; without it, uneven levels (the wide zero bin, precipitation steps) crowd into a few shades. `cmap = plt.get_cmap("RdBu_r")`, or the object itself for `cmaps`: `cmap = cmaps.precip3_16lev`.
+- Diverging maps: symmetric `levels` with no level at 0, so the middle bin straddles 0 and is white (e.g. ±0.5, ±1, …); keep the colorbar's default equal-width bins and set ticks on the level boundaries, symmetric about 0, so 0 itself is not labeled. The default ticks are asymmetric; label every boundary, or every other one where labels would touch: `pos = np.asarray(levels)[len(levels) // 2::2]; cb.set_ticks(np.r_[-pos[::-1], pos])`.
+- `extend="both"` whenever values can exceed `levels`; `"max"` / `"min"` only when the other end of `levels` is the field's physical bound (0 for precipitation or speed): `contourf` leaves values beyond an unextended end unfilled, and they show as missing-data grey.
+- Every `contourf` and `pcolormesh` takes `cmap = plt.get_cmap("RdBu_r")` and `norm=BoundaryNorm(levels, cmap.N, extend=extend)`; without the norm, uneven levels (the wide zero bin, precipitation steps) crowd into a few shades. `contourf` also takes `levels=levels, extend=extend`, or it leaves values beyond `levels` unfilled; `pcolormesh` rejects `extend`.
 - Comparable panels share `levels`, `cmap`, `norm`, `extend`. Never autoscale per panel. Set levels from domain knowledge; if the signal is washed out or saturated, inspect ranges and reset.
+- On a mostly dark fill (the low end of `viridis`), draw coastlines, vectors, and dots in white, or reverse the map (`viridis_r`).
 - Colorbars: horizontal below maps, vertical for a standalone map or a right-side shared bar; narrow (`aspect` 20–40 by bar length), close to the panels (`pad` about 0.02 of the panel group's width or height; the default is loose), never longer than the panel group, few ticks, short label with units. One shared colorbar per variable and scale.
 
 ### Layout and Panels
@@ -109,9 +110,9 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
   ```
 - On `Robinson`, `contourf` takes 2-D coordinates and `transform_first=True`; without it cartopy can fill the wrong side of a contour: `lon2d, lat2d = np.meshgrid(cyc_lon, lat)`, then `ax.contourf(lon2d, lat2d, cyc, ..., transform=ccrs.PlateCarree(), transform_first=True)`.
 - Regions crossing 0° or 180°: before subsetting, convert longitudes with `assign_coords` to −180–180 (`(da.lon + 180) % 360 - 180`) for a region crossing 0°, or to 0–360 (`da.lon % 360`) for one crossing 180°, then `sortby("lon")`.
-- `ax.coastlines("110m", linewidth=0.5, color="0.2")`; `"50m"` only for panels spanning under about 60° of longitude, since its small islands speckle wider maps. No national borders unless scientifically needed.
+- `ax.coastlines(res, linewidth=0.5, color="0.2")`: `"110m"` for global and hemispheric maps, `"50m"` for regional ones, `"10m"` for panels spanning under about 20° of longitude. No national borders unless scientifically needed.
 - Missing data shows grey, never white, which already means near zero: `ax.set_facecolor("0.85")`.
-- Rectangular projections take frame ticks at round values inside the frame and no interior gridlines; multi-panel maps label only the left column and bottom row:
+- Rectangular projections take frame ticks at round values inside the frame and no interior gridlines. Panels sharing one extent label only the left column and bottom row; panels with their own extent label each. On `central_longitude=180`, write `lon_ticks` in 0–360: −180…180 leaves the right edge unlabeled.
   ```python
   from cartopy.mpl.ticker import LatitudeFormatter, LongitudeFormatter
   ax.set_xticks(lon_ticks, crs=ccrs.PlateCarree())
@@ -120,35 +121,33 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
   ax.yaxis.set_major_formatter(LatitudeFormatter())
   ax.tick_params(labelleft=col == 0, labelbottom=row == nrows - 1)
   ```
-- Other projections keep thin gridlines, labeled the same way: `gl = ax.gridlines(draw_labels=True, linestyle="--", linewidth=0.4, color="0.5", alpha=0.6)`; `gl.top_labels = gl.right_labels = False; gl.left_labels = col == 0; gl.bottom_labels = row == nrows - 1`.
-- Polar maps spanning all longitudes take a circular frame (`import matplotlib.path as mpath`): `t = np.linspace(0, 2 * np.pi, 200); ax.set_boundary(mpath.Path(np.c_[np.sin(t), np.cos(t)] * 0.5 + 0.5), transform=ax.transAxes)`. Their gridlines also take `xlocs=np.arange(-180, 180, 60), ylocs=[40, 60, 80], x_inline=False, y_inline=True, rotate_labels=False`, and of the label sides only `gl.top_labels = False`: every meridian is labeled upright except the top one, which would hit the letter row.
-- Study-region boxes: dashed red/blue, linewidth 1.2–2.0, high zorder.
+- Other projections keep thin gridlines, labeled the same way: `gl = ax.gridlines(draw_labels=True, x_inline=False, y_inline=False, rotate_labels=False, linestyle="--", linewidth=0.4, color="0.5", alpha=0.6)`; `gl.top_labels = gl.right_labels = False; gl.left_labels = col == 0; gl.bottom_labels = row == nrows - 1`.
+- Polar maps spanning all longitudes take a circular frame (`import matplotlib.path as mpath`): `t = np.linspace(0, 2 * np.pi, 200); ax.set_boundary(mpath.Path(np.c_[np.sin(t), np.cos(t)] * 0.5 + 0.5), transform=ax.transAxes)`. Their gridlines also take `xlocs=np.arange(-180, 180, 60), ylocs=[40, 60, 80]` and `y_inline=True`, and of the label sides only `gl.top_labels = False`: every meridian is labeled upright except the top one, which would hit the letter row.
 
 ### Vectors and Contours
 
 Draw wind and flux vectors with `quiver`, scaled in inches so a speed has one length on the page in every panel. One arrow every 3–4 mm, about 25 across an 85 mm panel; `ref`, a round speed near the panel's largest, about 1.5 arrow spacings long.
 
 ```python
+# after the trim loop (Layout and Panels)
+w, h = ax.get_position().size * fig.get_size_inches()  # panel size in inches
 ref, ref_len = 10, 0.2  # reference speed; its length in inches (5 mm)
-n = max(1, round(lon.size / 25))  # lon and lat span the panel
+n = max(1, round(lon.size * 3.5 / (w * 25.4)))  # 3.5 mm apart; lon and lat span the panel
 s = slice(n // 2, None, n)
 q = ax.quiver(lon[s], lat[s], u[s, s], v[s, s], transform=ccrs.PlateCarree(),
               scale=ref / ref_len, scale_units="inches", units="inches", width=0.008,
               headwidth=4, headlength=5, headaxislength=4, pivot="mid",
               color="0.2", zorder=3)
-
-# after the trim loop (Layout and Panels)
-w, h = ax.get_position().size * fig.get_size_inches()  # panel size in inches
 ax.quiverkey(q, 1 - ref_len / w, 1.02 + 0.06 / h, ref, rf"{ref} m s$^{{-1}}$",
              labelpos="W", labelsep=0.04, coordinates="axes",
              fontproperties={"size": 8})  # arrow tip on the panel's right edge
 ```
 
-- On non-rectangular projections, replace the stride with `regrid_shape=20` (arrows along the shorter side), after `set_extent`: `ax.quiver(lon, lat, u, v, regrid_shape=20, transform=ccrs.PlateCarree(), ...)`; regridding is slow, so first thin fields finer than 1°.
+- On non-rectangular projections, replace the stride with `regrid_shape`, the arrow count along the shorter side: `ax.quiver(lon, lat, u, v, regrid_shape=round(min(w, h) * 25.4 / 3.5), transform=ccrs.PlateCarree(), ...)`; regridding is slow, so first thin fields finer than 1°.
 - Comparable panels share `ref`, `ref_len`, and one key on the top-right panel; a panel with its own `ref` takes its own key.
 - Mask weak vectors, which render as stubs: below about 20% of `ref`, and in composites and regressions those where neither component passes the test. `weak = np.hypot(u, v) < 0.2 * ref; u, v = np.where(weak, np.nan, u), np.where(weak, np.nan, v)`.
-- `quiverkey` reads the panel size: call it after the trim loop on maps, elsewhere after one `fig.canvas.draw()`. The layout does not see the key: on a panel with neither letter nor description, reserve its row before the trim loop with `ax.text(1, 1.02, " ", transform=ax.transAxes, va="bottom", fontsize=10)`.
-- Contours only when they add interpretation (zero lines, thresholds). Zero contour dark, 0.8–1.0 pt; others 0.4–0.6 pt with moderate alpha; label selected contours only.
+- The stride and `quiverkey` read the panel size: draw vectors after the trim loop on maps, elsewhere after one `fig.canvas.draw()`. The layout does not see the key: on a panel with neither letter nor description, reserve its row before the trim loop with `ax.text(1, 1.02, " ", transform=ax.transAxes, va="bottom", fontsize=10)`.
+- Contours: zero contour dark, 0.8–1.0 pt; others 0.4–0.6 pt with moderate alpha; label selected contours only.
 
 ### Significance
 
@@ -219,7 +218,7 @@ Review-revision (RR) catches visual defects and obvious data errors in each rend
 | Text | Arial or the project font; mathtext units; nothing clipped or below 8 pt; no suptitle, caption, or explanatory text |
 | Panels | Bold letters, short centered descriptions, and the vector key on one baseline |
 | Colormap | The variable's row in the table, with explicit `levels`; white bin straddles 0 on diverging maps; `extend` set; signal neither washed out nor saturated; comparable panels share one scale |
-| Maps | Coastlines; lat/lon labels on the left column and bottom row only; missing data grey; no dateline seam |
+| Maps | Coastlines; lat/lon labels only on the left column and bottom row where panels share an extent (polar: every meridian); missing data grey; no dateline seam |
 | Vectors | Arrows evenly spaced and rarely overlapping; no weak-wind stubs; one key at top-right with its tip on the right edge |
 | Significance | Small, evenly spaced dots on the significant areas only; visible but subordinate to the field |
 | Layout | Panels fill the canvas with even gaps of a few mm; colorbar easy to read and close to the panels; no overlap |
