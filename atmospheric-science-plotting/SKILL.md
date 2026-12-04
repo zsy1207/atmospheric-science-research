@@ -107,7 +107,7 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
   from cartopy.util import add_cyclic
   cyc, cyc_lon = add_cyclic(da.values, x=da["lon"].values, axis=da.get_axis_num("lon"))
   ```
-- On `Robinson`, every `contourf`, fill and hatching alike, takes 2-D coordinates and `transform_first=True`; without it cartopy can fill the wrong side of a contour: `lon2d, lat2d = np.meshgrid(cyc_lon, lat)`, then `ax.contourf(lon2d, lat2d, cyc, ..., transform=ccrs.PlateCarree(), transform_first=True)`.
+- On `Robinson`, `contourf` takes 2-D coordinates and `transform_first=True`; without it cartopy can fill the wrong side of a contour: `lon2d, lat2d = np.meshgrid(cyc_lon, lat)`, then `ax.contourf(lon2d, lat2d, cyc, ..., transform=ccrs.PlateCarree(), transform_first=True)`.
 - Regions crossing 0° or 180°: before subsetting, convert longitudes with `assign_coords` to −180–180 (`(da.lon + 180) % 360 - 180`) for a region crossing 0°, or to 0–360 (`da.lon % 360`) for one crossing 180°, then `sortby("lon")`.
 - `ax.coastlines("110m", linewidth=0.5, color="0.2")`; `"50m"` only for panels spanning under about 60° of longitude, since its small islands speckle wider maps. No national borders unless scientifically needed.
 - Missing data shows grey, never white, which already means near zero: `ax.set_facecolor("0.85")`.
@@ -152,24 +152,36 @@ ax.quiverkey(q, 1 - ref_len / w, 1.02 + 0.06 / h, ref, rf"{ref} m s$^{{-1}}$",
 
 ### Significance
 
-Visible but subordinate to the field. Mark significant areas with dot hatching; the pattern is fixed on the page, so dots stay evenly spaced on every projection and between close pressure levels:
+Visible but subordinate to the field. Stipple significant areas with whole dots on a lattice fixed on the page: they stay evenly spaced on every projection and between close pressure levels, and none is cut at the edge of an area.
 
 ```python
-plt.rcParams.update({"hatch.color": "0.2", "hatch.linewidth": 0.3})  # before plotting
-ax.contourf(lon, lat, sig.astype(float), levels=[0.5, 1.5], colors="none",
-            hatches=["..."], transform=ccrs.PlateCarree())  # sig: boolean on (lat, lon)
+from scipy.interpolate import RegularGridInterpolator
+
+def stipple(ax, x, y, sig, spacing=1.5, transform=None, **kwargs):
+    """Dots `spacing` mm apart on the page wherever the boolean sig(y, x) is True."""
+    w, h = ax.get_position().size * ax.figure.get_size_inches() * 25.4  # panel, mm
+    gx, gy = np.meshgrid(np.arange(spacing / 2, w, spacing) / w,
+                         np.arange(spacing / 2, h, spacing * 0.866) / h)
+    gx[1::2] += spacing / 2 / w  # stagger alternate rows
+    px, py = ax.transData.inverted().transform(
+        ax.transAxes.transform(np.c_[gx.ravel(), gy.ravel()])).T
+    qx, qy = px, py
+    if transform is not None:  # map: from the projection to the data's lon/lat
+        qx, qy = transform.transform_points(ax.projection, px, py)[:, :2].T
+        qx = (qx - np.min(x)) % 360 + np.min(x)
+    look = RegularGridInterpolator((y, x), sig.astype(float), method="nearest",
+                                   bounds_error=False, fill_value=0)
+    on = look(np.c_[qy, qx]) > 0.5
+    return ax.scatter(px[on], py[on], **{"s": 1.5, "c": "0.2", "linewidths": 0, **kwargs})
+
+# after the trim loop (Layout and Panels)
+stipple(ax, lon, lat, p < 0.05, transform=ccrs.PlateCarree())  # p on the (lat, lon) grid
 ```
 
-- Each `.` in the hatch string adds 6 rows of dots per inch: `"..."` spaces dots about 1.4 mm apart, `".."` 2.1 mm, `"...."` 1.1 mm. `hatch.linewidth` sets the dot size. Dots should never merge into dark patches or hide the field.
-- Global fields take the cyclic point on `sig.astype(float)` too.
-- `sig` comes from the compute script: a two-sided test at the 0.05 level, with the effective sample size where the series are autocorrelated. A map tests thousands of grid points at once, so control the false discovery rate (Wilks 2016) instead of thresholding each p-value at 0.05:
-  ```python
-  from scipy.stats import false_discovery_control
-  ok = np.isfinite(p)
-  sig = np.zeros(p.shape, bool)
-  sig[ok] = false_discovery_control(p[ok]) <= 0.10  # about 0.05 field-wide for spatially correlated fields
-  ```
-- The README names the test, the level, and the false discovery rate control.
+- `spacing` sets the dot spacing in mm and `s` the dot area in pt². Dots should never merge into dark patches or hide the field.
+- `stipple` reads the panel size and the axis limits, so call it last: after the trim loop on maps, elsewhere after the limits, axis scale and inversion, and one `fig.canvas.draw()`. Off maps, omit `transform`: `stipple(ax, lat, lev, p < 0.05)`.
+- Global maps take the cyclic point on the mask too: `add_cyclic(p < 0.05, x=lon, axis=1)`.
+- Use the effective sample size in the test where the series are autocorrelated. The README names the test and the level.
 
 ### Other Figure Types
 
