@@ -128,6 +128,7 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
   ```
 - Other projections keep thin gridlines, labeled the same way: `gl = ax.gridlines(draw_labels=True, x_inline=False, y_inline=False, rotate_labels=False, linestyle="--", linewidth=0.4, color="0.5", alpha=0.6)`; `gl.top_labels = gl.right_labels = False; gl.left_labels = col == 0; gl.bottom_labels = row == nrows - 1`.
 - Polar maps spanning all longitudes take a circular frame (`import matplotlib.path as mpath`): `t = np.linspace(0, 2 * np.pi, 200); ax.set_boundary(mpath.Path(np.c_[np.sin(t), np.cos(t)] * 0.5 + 0.5), transform=ax.transAxes)`. Their gridlines also take `xlocs=np.arange(-180, 180, 60), ylocs=[40, 60, 80]` (negated on `SouthPolarStereo`) and `y_inline=True`, and of the label sides only `gl.top_labels = False`: every meridian is labeled upright except the top one, which would hit the letter row.
+- Study-region boxes: dashed red/blue, linewidth 1.2–2.0, high zorder.
 
 ### Vectors and Contours
 
