@@ -115,8 +115,7 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 - `ax.coastlines(res, linewidth=0.5, color="0.2")`: `"110m"` for global and hemispheric maps, `"50m"` for regional ones, `"10m"` for panels spanning under about 20° of longitude. No national borders unless scientifically needed; a border of China comes from a user-supplied standard-map shapefile via `add_geometries`, never `cfeature.BORDERS` (Natural Earth).
 - Missing data shows grey, never white, which already means near zero: `ax.set_facecolor("0.85")`.
 - Fields defined only on land (soil moisture, snow, runoff) or only on ocean (SST) are set to missing elsewhere with the dataset's land–sea mask.
-- Pressure-level maps mask points below ground, where period-mean surface pressure is under the level (the Tibetan Plateau at 850 hPa): `da.where(ps_hpa >= level)`; without surface pressure, mask orography above 1500 m at 850 hPa or 3000 m at 700 hPa. Keep `contourf`: its gap merges into the grey patch.
-- On levels above the terrain (500, 200 hPa), draw the 3000 m orography contour (0.6 pt, `"0.4"`) only where the plateau matters to the interpretation.
+- Pressure-level maps mask points below ground, where period-mean surface pressure is under the level (the Tibetan Plateau at 850 hPa): `da.where(ps_hpa >= level)`. Keep `contourf`: its gap merges into the grey patch. On levels above the terrain (500, 200 hPa), draw the 3000 m orography contour (0.6 pt, `"0.4"`) only where the plateau matters to the interpretation.
 - Rectangular projections take frame ticks at round values within the map's extent, and no interior gridlines. Panels sharing one extent label only the left column and bottom row; panels with their own extent label each. On `central_longitude=180`, write `lon_ticks` in 0–360: −180…180 leaves the right edge unlabeled.
   ```python
   from cartopy.mpl.ticker import LatitudeFormatter, LongitudeFormatter
