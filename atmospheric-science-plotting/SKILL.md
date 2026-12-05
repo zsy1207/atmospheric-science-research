@@ -99,9 +99,18 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 
 | Region | Projection |
 |---|---|
-| Global or Pacific-centered | `PlateCarree(central_longitude=180)` or `Robinson` |
+| Global or Pacific-centered | `PlateCarree(central_longitude=180)` or `Robinson`; `EqualEarth` when areas are compared |
 | Tropics and mid-latitude regional | `PlateCarree` (default); `LambertConformal` for mid-latitudes when justified |
 | Polar | `NorthPolarStereo` / `SouthPolarStereo` |
+
+Choose by what the figure must show without distortion:
+
+- `PlateCarree` maps latitude and longitude to straight, evenly spaced lines, so coordinates read off the frame and grid cells keep their shape. Distortion grows with latitude (east–west stretch of 1/cos φ: 1.15× at 30°, 2× at 60°), so it suits the tropics, regional domains, and global maps whose signal lies equatorward of about 60°. `central_longitude=180` keeps the Pacific, ENSO, and the Maritime Continent in one piece.
+- `Robinson` is a compromise projection, neither equal-area nor conformal: it bends meridians to shrink high-latitude stretching and gives a familiar whole-globe shape. Use it for global maps where high latitudes matter to the picture, not for judging areas.
+- `EqualEarth` (or `Mollweide`) is equal-area: equal areas on the globe stay equal on the page. Use it when the reader compares the extent of regions across latitudes, such as significant areas, drought or precipitation-change extent, or land-cover fractions.
+- `LambertConformal` is conformal and has low distortion between its two standard parallels, so it suits mid-latitude domains spanning more than about 40° of longitude (North America, Eurasia, synoptic charts). Set the standard parallels near 1/6 and 5/6 of the domain's latitude range, and `central_longitude` at its center. Its frame and gridlines curve, so use it only when `PlateCarree` would visibly stretch the domain.
+- Polar stereographic projections are conformal and centered on the pole, with distortion lowest near it. Use them for domains poleward of about 40–60°: sea ice, polar vortex, annular modes, polar lows.
+- Data on a projected model grid (WRF, regional climate models) plot best in the grid's own projection, from its `grid_mapping`: cells stay rectangular and nothing is interpolated.
 
 - Data calls (`contourf`, `contour`, `pcolormesh`, `quiver`, `scatter`) take `transform=`, the CRS of the data's own coordinates: `ccrs.PlateCarree()` for lat/lon, the file's `grid_mapping` CRS for rotated or projected grids; without it coordinates are read in the projection's own units and the field is silently misplaced. `add_geometries` takes its geometries' CRS as `crs=`; panel text takes `transform=ax.transAxes`.
 - Global fields need a cyclic point:
@@ -109,7 +118,7 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
   from cartopy.util import add_cyclic
   cyc, cyc_lon = add_cyclic(da.values, x=da["lon"].values, axis=da.get_axis_num("lon"))
   ```
-- On `Robinson`, `contourf` takes 2-D coordinates and `transform_first=True`; without it cartopy can fill the wrong side of a contour: `lon2d, lat2d = np.meshgrid(cyc_lon, lat)`, then `ax.contourf(lon2d, lat2d, cyc, ..., transform=ccrs.PlateCarree(), transform_first=True)`.
+- On `Robinson`, `EqualEarth`, and `Mollweide`, `contourf` takes 2-D coordinates and `transform_first=True`; without it cartopy can fill the wrong side of a contour: `lon2d, lat2d = np.meshgrid(cyc_lon, lat)`, then `ax.contourf(lon2d, lat2d, cyc, ..., transform=ccrs.PlateCarree(), transform_first=True)`.
 - Regions crossing 0° or 180°: before subsetting, convert longitudes with `assign_coords` to −180–180 (`(da.lon + 180) % 360 - 180`) for a region crossing 0°, or to 0–360 (`da.lon % 360`) for one crossing 180°, then `sortby("lon")`.
 - `ax.coastlines(res, linewidth=0.5, color="0.2")`: `"110m"` for global and hemispheric maps, `"50m"` for regional ones, `"10m"` for panels spanning under about 20° of longitude. No national borders unless scientifically needed.
 - Missing data shows grey, never white, which already means near zero: `ax.set_facecolor("0.85")`.
