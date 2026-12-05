@@ -22,6 +22,7 @@ New analyses run steps 1–7. Figure-only fixes use Patch Mode.
 ## Compute Rules
 
 - **Speed and efficiency** — Prefer packages and algorithms that improve computational efficiency, such as dask.
+- **Below-ground levels** — Exclude pressure-level points where surface pressure is under the level from area means, regressions, and vertical integrals: reanalysis values there are extrapolated.
 - **Regridding** — `cdo remapcon` / xesmf `"conservative"` for precipitation and fluxes; `remapbil` / `"bilinear"` for smooth state variables (T, Z, u, v, q). Default to `cdo`; switch tool or method when the data calls for it.
 
 ## Plot Standards
@@ -111,8 +112,10 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
   ```
 - On `Robinson`, `contourf` takes 2-D coordinates and `transform_first=True`; without it cartopy can fill the wrong side of a contour: `lon2d, lat2d = np.meshgrid(cyc_lon, lat)`, then `ax.contourf(lon2d, lat2d, cyc, ..., transform=ccrs.PlateCarree(), transform_first=True)`.
 - Regions crossing 0° or 180°: before subsetting, convert longitudes with `assign_coords` to −180–180 (`(da.lon + 180) % 360 - 180`) for a region crossing 0°, or to 0–360 (`da.lon % 360`) for one crossing 180°, then `sortby("lon")`.
-- `ax.coastlines(res, linewidth=0.5, color="0.2")`: `"110m"` for global and hemispheric maps, `"50m"` for regional ones, `"10m"` for panels spanning under about 20° of longitude. No national borders unless scientifically needed.
+- `ax.coastlines(res, linewidth=0.5, color="0.2")`: `"110m"` for global and hemispheric maps, `"50m"` for regional ones, `"10m"` for panels spanning under about 20° of longitude. No national borders unless scientifically needed; a border of China comes from a user-supplied standard-map shapefile via `add_geometries`, never `cfeature.BORDERS` (Natural Earth).
 - Missing data shows grey, never white, which already means near zero: `ax.set_facecolor("0.85")`.
+- Fields defined only on land (soil moisture, snow, runoff) or only on ocean (SST) are set to missing elsewhere with the dataset's land–sea mask.
+- Pressure-level maps mask points below ground, where period-mean surface pressure is under the level (the Tibetan Plateau at 850 hPa): `da.where(ps_hpa >= level)`. Keep `contourf`: its gap merges into the grey patch. On levels above the terrain (500, 200 hPa), draw the 3000 m orography contour (0.6 pt, `"0.4"`) only where the plateau matters to the interpretation.
 - Rectangular projections take frame ticks at round values within the map's extent, and no interior gridlines. Panels sharing one extent label only the left column and bottom row; panels with their own extent label each. On `central_longitude=180`, write `lon_ticks` in 0–360: −180…180 leaves the right edge unlabeled.
   ```python
   from cartopy.mpl.ticker import LatitudeFormatter, LongitudeFormatter
@@ -228,7 +231,7 @@ Review-revision (RR) catches visual defects and obvious data errors in each rend
 | Text | Arial or the project font; mathtext units; nothing clipped or below 8 pt; no suptitle, caption, or explanatory text |
 | Panels | Bold letters, short centered descriptions, and the vector key on one baseline |
 | Colormap | The variable's row in the table, with explicit `levels`; white bin straddles 0 on diverging maps; `extend` set; signal neither washed out nor saturated; comparable panels share one scale |
-| Maps | Coastlines; lat/lon labels only on the left column and bottom row where panels share an extent (polar: every meridian); missing data grey; no dateline seam |
+| Maps | Coastlines; lat/lon labels only on the left column and bottom row where panels share an extent (polar: every meridian); missing data grey; below-ground points masked; no dateline seam |
 | Vectors | Arrows evenly spaced and rarely overlapping; no weak-wind stubs; one key at top-right with its tip on the right edge |
 | Significance | Small, evenly spaced dots on the significant areas only; visible but subordinate to the field |
 | Layout | Panels fill the canvas with even gaps of a few mm; colorbar easy to read and close to the panels; no overlap |
