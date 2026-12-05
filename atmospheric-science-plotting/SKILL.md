@@ -99,7 +99,7 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 
 | Region | Projection |
 |---|---|
-| Global or Pacific-centered | `PlateCarree(central_longitude=180)` or `Robinson` |
+| Global | `Robinson` or `PlateCarree(central_longitude=180)` |
 | Tropics and mid-latitude regional | `PlateCarree` (default); `LambertConformal` for mid-latitudes when justified |
 | Polar | `NorthPolarStereo` / `SouthPolarStereo` |
 
