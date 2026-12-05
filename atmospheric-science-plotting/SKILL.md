@@ -99,7 +99,7 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 
 | Region | Projection |
 |---|---|
-| Global | `Robinson` or `PlateCarree(central_longitude=180)` |
+| Global | `Robinson` at its default central longitude 0 (`contourf` can misfill at others), or `PlateCarree(central_longitude=180)` |
 | Tropics and mid-latitude regional | `PlateCarree` (default); `LambertConformal` for mid-latitudes when justified |
 | Polar | `NorthPolarStereo` / `SouthPolarStereo` |
 
@@ -108,13 +108,6 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
   ```python
   from cartopy.util import add_cyclic
   cyc, cyc_lon = add_cyclic(da.values, x=da["lon"].values, axis=da.get_axis_num("lon"))
-  ```
-- On `Robinson`, `contourf` takes `transform_first=True`, or cartopy can fill the wrong side of a contour. The field is resampled from one map edge to the other; a cyclic point leaves a grey seam there:
-  ```python
-  c = ax.projection.proj4_params["lon_0"]  # central longitude
-  x = np.linspace(c - 180 + 1e-6, c + 180 - 1e-6, 2 * lon.size + 1)  # the edge itself wraps
-  z = np.apply_along_axis(lambda r: np.interp(x, lon, r, period=360), da.get_axis_num("lon"), da.values)
-  ax.contourf(*np.meshgrid(x, lat), z, ..., transform=ccrs.PlateCarree(), transform_first=True)
   ```
 - Regions crossing 0° or 180°: before subsetting, convert longitudes with `assign_coords` to −180–180 (`(da.lon + 180) % 360 - 180`) for a region crossing 0°, or to 0–360 (`da.lon % 360`) for one crossing 180°, then `sortby("lon")`.
 - `ax.coastlines(res, linewidth=0.5, color="0.2")`: `"110m"` for global and hemispheric maps, `"50m"` for regional ones, `"10m"` for panels spanning under about 20° of longitude. No national borders unless scientifically needed; a border of China comes from a user-supplied standard-map shapefile via `add_geometries`, never `cfeature.BORDERS` (Natural Earth).
@@ -235,7 +228,7 @@ Review-revision (RR) catches visual defects and obvious data errors in each rend
 | Text | Arial or the project font; mathtext units; nothing clipped or below 8 pt; no suptitle, caption, or explanatory text |
 | Panels | Bold letters, short centered descriptions, and the vector key on one baseline |
 | Colormap | The variable's row in the table, with explicit `levels`; white bin straddles 0 on diverging maps; `extend` set; signal neither washed out nor saturated; comparable panels share one scale |
-| Maps | Coastlines; lat/lon labels only on the left column and bottom row where panels share an extent (polar: every meridian); missing data grey; no seam at the dateline or a map edge |
+| Maps | Coastlines; lat/lon labels only on the left column and bottom row where panels share an extent (polar: every meridian); missing data grey; no dateline seam |
 | Vectors | Arrows evenly spaced and rarely overlapping; no weak-wind stubs; one key at top-right with its tip on the right edge |
 | Significance | Small, evenly spaced dots on the significant areas only; visible but subordinate to the field |
 | Layout | Panels fill the canvas with even gaps of a few mm; colorbar easy to read and close to the panels; no overlap |
