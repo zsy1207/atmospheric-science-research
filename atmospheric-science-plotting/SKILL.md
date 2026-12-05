@@ -109,15 +109,12 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
   from cartopy.util import add_cyclic
   cyc, cyc_lon = add_cyclic(da.values, x=da["lon"].values, axis=da.get_axis_num("lon"))
   ```
-- On `Robinson`, `contourf` takes 2-D coordinates and `transform_first=True`; without it cartopy can fill the wrong side of a contour. In place of the cyclic point, interpolate the field from one map edge to the other, or a grey seam is left at an edge:
+- On `Robinson`, `contourf` takes `transform_first=True`, or cartopy can fill the wrong side of a contour. The field is resampled from one map edge to the other; a cyclic point leaves a grey seam there:
   ```python
   c = ax.projection.proj4_params["lon_0"]  # central longitude
-  lo, hi = c - 180 + 1e-6, c + 180 - 1e-6  # the edge itself wraps to the other side
-  x = np.sort((lon - lo) % 360 + lo)
-  x = np.r_[lo, x[(x > lo) & (x < hi)], hi]
-  z = np.apply_along_axis(lambda row: np.interp(x, lon, row, period=360), da.get_axis_num("lon"), da.values)
-  lon2d, lat2d = np.meshgrid(x, lat)
-  ax.contourf(lon2d, lat2d, z, ..., transform=ccrs.PlateCarree(), transform_first=True)
+  x = np.linspace(c - 180 + 1e-6, c + 180 - 1e-6, 2 * lon.size + 1)  # the edge itself wraps
+  z = np.apply_along_axis(lambda r: np.interp(x, lon, r, period=360), da.get_axis_num("lon"), da.values)
+  ax.contourf(*np.meshgrid(x, lat), z, ..., transform=ccrs.PlateCarree(), transform_first=True)
   ```
 - Regions crossing 0° or 180°: before subsetting, convert longitudes with `assign_coords` to −180–180 (`(da.lon + 180) % 360 - 180`) for a region crossing 0°, or to 0–360 (`da.lon % 360`) for one crossing 180°, then `sortby("lon")`.
 - `ax.coastlines(res, linewidth=0.5, color="0.2")`: `"110m"` for global and hemispheric maps, `"50m"` for regional ones, `"10m"` for panels spanning under about 20° of longitude. No national borders unless scientifically needed; a border of China comes from a user-supplied standard-map shapefile via `add_geometries`, never `cfeature.BORDERS` (Natural Earth).
