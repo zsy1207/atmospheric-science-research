@@ -7,6 +7,8 @@ description: Publication-grade plotting for atmospheric and climate science.
 
 Plot local atmospheric and climate data to journal standard, inside a reproducible project.
 
+**Every figure must serve the scientific question.** Choose panels, scales, and layers to make the key patterns and comparisons clear.
+
 ## Workflow
 
 New analyses run steps 1–7. Figure-only fixes use Patch Mode.
@@ -71,11 +73,11 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 | Raw height, SLP | line contours, not a fill |
 | Any other field | the colormap conventional for it in the literature |
 
-- Diverging maps: symmetric `levels` with no level at 0, so the middle bin straddles 0 and is white (e.g. ±0.5, ±1, …); keep the colorbar's default equal-width bins and set ticks on the level boundaries, symmetric about 0, so 0 itself is not labeled. The default ticks are asymmetric; label every boundary, or every other one where labels would touch: `pos = np.asarray(levels)[len(levels) // 2::2]; cb.set_ticks(np.r_[-pos[::-1], pos])`.
+- For diverging maps, use symmetric `levels` with a white bin centered on zero (e.g., ±0.2, ±0.6, ±1.0, …). Keep the colorbar's default equal-width bins and set ticks on the level boundaries, symmetric about 0, so 0 itself is not labeled. The default ticks are asymmetric; label every boundary, or every other one where labels would touch: `pos = np.asarray(levels)[len(levels) // 2::2]; cb.set_ticks(np.r_[-pos[::-1], pos])`.
 - `extend="both"` whenever values can exceed `levels`; `"max"` / `"min"` only when the other end of `levels` is the field's physical bound (0 for precipitation or speed): `contourf` leaves values beyond an unextended end unfilled, and they show as missing-data grey.
 - Fill smooth fields with `contourf`; use `pcolormesh` for fields with missing cells (land- or ocean-only), km-scale detail, or categories: `contourf` leaves a gap beside every missing cell.
-- Every `contourf` and `pcolormesh` takes `cmap = plt.get_cmap("RdBu_r")` and `norm=BoundaryNorm(levels, cmap.N, extend=extend)`; without the norm, uneven levels (the wide zero bin, precipitation steps) crowd into a few shades. `contourf` also takes `levels=levels, extend=extend`, or it leaves values beyond `levels` unfilled; `pcolormesh` rejects `extend`.
-- Comparable panels share `levels`, `cmap`, `norm`, `extend`. Never autoscale per panel. Set levels from domain knowledge; if the signal is washed out or saturated, inspect ranges and reset.
+- Every `contourf` and `pcolormesh` takes `norm=BoundaryNorm(levels, cmap.N, extend=extend)`; without the norm, uneven levels (the wide zero bin, precipitation steps) crowd into a few shades. `contourf` also takes `levels=levels, extend=extend`, or it leaves values beyond `levels` unfilled; `pcolormesh` rejects `extend`.
+- Comparable panels share `levels`, `cmap`, `norm`, `extend`. Never autoscale per panel. Choose `levels` based on the scientific question and data distribution. Preserve meaningful weak signals and avoid excessive saturation.
 - On a mostly dark fill (the low end of `viridis`), draw coastlines, vectors, and dots in white, or reverse the map (`viridis_r`).
 - Colorbars: horizontal below maps, vertical for a standalone map or a right-side shared bar; narrow (`aspect` 20–40 by bar length), close to the panels (`pad` about 0.02 of the panel group's width or height; the default is loose), never longer than the panel group, few ticks, short label with units. One shared colorbar per variable and scale.
 
@@ -134,10 +136,11 @@ Draw wind and flux vectors with `quiver`, scaled in inches so a speed has one le
 # after the trim loop (Layout and Panels)
 w, h = ax.get_position().size * fig.get_size_inches()  # panel size in inches
 ref, ref_len = 10, 0.2  # reference speed; its length in inches (5 mm)
-nx = max(1, round(lon.size * 3.5 / (w * 25.4)))  # 3.5 mm apart; lon and lat span the panel
-ny = max(1, round(lat.size * 3.5 / (h * 25.4)))
+nx = max(1, round(u.shape[1] * 3.5 / (w * 25.4)))  # 3.5 mm apart; lon and lat span the panel
+ny = max(1, round(u.shape[0] * 3.5 / (h * 25.4)))
 sx, sy = slice(nx // 2, None, nx), slice(ny // 2, None, ny)
-q = ax.quiver(lon[sx], lat[sy], u[sy, sx], v[sy, sx], transform=ccrs.PlateCarree(),
+X, Y = (lon[sx], lat[sy]) if lon.ndim == 1 else (lon[sy, sx], lat[sy, sx])
+q = ax.quiver(X, Y, u[sy, sx], v[sy, sx], transform=ccrs.PlateCarree(),
               scale=ref / ref_len, scale_units="inches", units="inches", width=0.008,
               headwidth=4, headlength=5, headaxislength=4, pivot="mid",
               color="0.2", zorder=3)
@@ -159,19 +162,23 @@ Visible but subordinate to the field. Stipple significant areas with whole dots 
 
 ```python
 from scipy.interpolate import RegularGridInterpolator, griddata
+from scipy.spatial import Delaunay
 
 def stipple(ax, x, y, sig, spacing=1.5, transform=None, **kwargs):
     """Dots `spacing` mm apart on the page wherever the boolean sig(y, x) is True; x, y 1-D, or 2-D on maps."""
+    x, y, sig = map(np.asarray, (x, y, sig))
     w, h = ax.get_position().size * ax.figure.get_size_inches() * 25.4  # panel, mm
     gx, gy = np.meshgrid(np.arange(spacing / 2, w, spacing) / w,
                          np.arange(spacing / 2, h, spacing * 0.866) / h)
     gx[1::2] += spacing / 2 / w  # stagger alternate rows
     px, py = ax.transData.inverted().transform(
         ax.transAxes.transform(np.c_[gx.ravel(), gy.ravel()])).T
-    if np.ndim(x) == 2:  # curvilinear grid (WRF, ocean models): look up on the map itself
-        g = ax.projection.transform_points(transform, x, y)[..., :2].reshape(-1, 2)
-        ok = np.isfinite(g).all(axis=1)
-        on = griddata(g[ok], sig.ravel()[ok].astype(float), (px, py)) > 0.5
+    if x.ndim == 2:  # curvilinear grid (WRF, ocean models)
+        g = ax.projection.transform_points(transform, x, y)[..., :2]
+        ok = np.isfinite(g).all(axis=-1)
+        points, dots = g[ok], np.c_[px, py]
+        inside = Delaunay(points).find_simplex(dots) >= 0  # nearest extrapolates beyond the grid
+        on = inside & (griddata(points, sig[ok], dots, method="nearest") > 0.5)
     else:
         qx, qy = px, py
         if transform is not None:  # map: from the projection to the data's own coordinates
