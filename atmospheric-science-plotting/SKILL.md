@@ -1,11 +1,11 @@
 ---
 name: atmospheric-science-plotting
-description: Publication-grade plotting for atmospheric, climate, ocean, and Earth science.
+description: Publication-grade plotting for atmospheric, climate, and ocean science and geoscience.
 ---
 
 # Atmospheric Science Plotting
 
-Plot local atmospheric, climate, ocean, and Earth science data to journal standard, inside a reproducible project.
+Plot local atmospheric, climate, ocean, and geoscience data to journal standard, inside a reproducible project.
 
 **Every figure must serve the scientific question.** Choose panels, scales, and layers to make the key patterns and comparisons clear.
 
