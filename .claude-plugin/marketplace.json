@@ -5,7 +5,7 @@
     "name": "zsy1207"
   },
   "metadata": {
-    "description": "Claude skills for atmospheric and climate science research.",
+    "description": "Claude skills for atmospheric, climate, ocean, and Earth science research.",
     "version": "1.4.2"
   },
   "plugins": [
