@@ -5,13 +5,13 @@
     "name": "zsy1207"
   },
   "metadata": {
-    "description": "Claude skills for atmospheric, climate, ocean, and geoscience research.",
+    "description": "Claude skills for atmospheric, climate, and ocean science research.",
     "version": "1.4.3"
   },
   "plugins": [
     {
       "name": "atmospheric-science-plotting",
-      "description": "Publication-grade plotting for atmospheric, climate, and ocean science and geoscience.",
+      "description": "Publication-grade plotting for atmospheric, climate, and ocean science.",
       "version": "1.4.3",
       "author": {
         "name": "zsy1207"
