@@ -5,7 +5,7 @@ description: Publication-grade plotting for atmospheric, climate, and ocean scie
 
 # Atmospheric Science Plotting
 
-Plot local atmospheric, climate, and ocean data to journal standard, inside a reproducible project.
+Plot local atmospheric, climate, and ocean data to journal standard.
 
 **Every figure must serve the scientific question.** Choose panels, scales, and layers to make the key patterns and comparisons clear.
 
