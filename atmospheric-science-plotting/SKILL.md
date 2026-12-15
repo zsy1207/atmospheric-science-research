@@ -1,6 +1,6 @@
 ---
 name: atmospheric-science-plotting
-description: Publication-grade plotting for atmospheric and climate science.
+description: Publication-grade plotting for atmospheric, climate, ocean, and Earth science.
 ---
 
 # Atmospheric Science Plotting
@@ -75,7 +75,7 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 
 - For diverging maps, use symmetric `levels` with a white bin centered on zero (e.g., ±0.2, ±0.6, ±1.0, …). Keep the colorbar's default equal-width bins and set ticks on the level boundaries, symmetric about 0, so 0 itself is not labeled. The default ticks are asymmetric; label every boundary, or every other one where labels would touch: `pos = np.asarray(levels)[len(levels) // 2::2]; cb.set_ticks(np.r_[-pos[::-1], pos])`.
 - `extend="both"` whenever values can exceed `levels`; `"max"` / `"min"` only when the other end of `levels` is the field's physical bound (0 for precipitation or speed): `contourf` leaves values beyond an unextended end unfilled, and they show as missing-data grey.
-- Fill smooth fields with `contourf`; use `pcolormesh` for fields with missing cells (land- or ocean-only), km-scale detail, or categories: `contourf` leaves a gap beside every missing cell.
+- Fill smooth fields with `contourf`; use `pcolormesh` for fields with km-scale detail.
 - Every `contourf` and `pcolormesh` takes `norm=BoundaryNorm(levels, cmap.N, extend=extend)`; without the norm, uneven levels (the wide zero bin, precipitation steps) crowd into a few shades. `contourf` also takes `levels=levels, extend=extend`, or it leaves values beyond `levels` unfilled; `pcolormesh` rejects `extend`.
 - Comparable panels share `levels`, `cmap`, `norm`, `extend`. Never autoscale per panel. Choose `levels` based on the scientific question and data distribution. Preserve meaningful weak signals and avoid excessive saturation.
 - On a mostly dark fill (the low end of `viridis`), draw coastlines, vectors, and dots in white, or reverse the map (`viridis_r`).
