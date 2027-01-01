@@ -130,17 +130,21 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 
 ### Vectors and Contours
 
-Draw wind and flux vectors with `quiver`, scaled in inches so a speed has one length on the page in every panel. One arrow every 3–4 mm, about 25 across an 85 mm panel; `ref`, a round speed near the panel's largest, about 1.5 arrow spacings long.
+Draw wind and flux vectors with `quiver`, scaled in inches so a speed has one length on the page in every panel. One arrow every 3–4 mm, about 25 across an 85 mm panel; `ref`, a round speed near the 90th percentile within the map's extent, about one arrow spacing long.
 
 ```python
-# after the trim loop (Layout and Panels)
+# after the trim loop (Layout and Panels); lon, lat, u, v as NumPy arrays
 w, h = ax.get_position().size * fig.get_size_inches()  # panel size in inches
-ref, ref_len = 10, 0.2  # reference speed; its length in inches (5 mm)
-nx = max(1, round(u.shape[1] * 3.5 / (w * 25.4)))  # 3.5 mm apart; lon and lat span the panel
-ny = max(1, round(u.shape[0] * 3.5 / (h * 25.4)))
+ref, ref_len, step = 10, 0.15, 3.5 / 25.4  # reference speed; its length and the arrow spacing, inches
+nx = max(1, round(step / w * np.ptp(ax.get_xlim()) / np.median(np.abs(np.diff(lon, axis=-1)))))
+ny = max(1, round(step / h * np.ptp(ax.get_ylim()) / np.median(np.abs(np.diff(lat, axis=0)))))
 sx, sy = slice(nx // 2, None, nx), slice(ny // 2, None, ny)
 X, Y = (lon[sx], lat[sy]) if lon.ndim == 1 else (lon[sy, sx], lat[sy, sx])
-q = ax.quiver(X, Y, u[sy, sx], v[sy, sx], transform=ccrs.PlateCarree(),
+U, V, crs = u[sy, sx], v[sy, sx], ccrs.PlateCarree()
+
+weak = np.hypot(U, V) < 0.1 * ref  # would render as stubs
+U, V = np.where(weak, np.nan, U), np.where(weak, np.nan, V)
+q = ax.quiver(X, Y, U, V, transform=crs,
               scale=ref / ref_len, scale_units="inches", units="inches", width=0.008,
               headwidth=4, headlength=5, headaxislength=4, pivot="mid",
               color="0.2", zorder=3)
@@ -149,10 +153,18 @@ ax.quiverkey(q, 1 - ref_len / w, 1.02 + 0.06 / h, ref, rf"{ref} m s$^{{-1}}$",
              fontproperties={"size": 8})  # arrow tip on the panel's right edge
 ```
 
-- On non-rectangular projections, replace the strides with `regrid_shape`, the arrow count along the shorter side: `ax.quiver(lon, lat, u, v, regrid_shape=round(min(w, h) * 25.4 / 3.5), transform=ccrs.PlateCarree(), ...)`; regridding is slow, so first thin fields finer than 1°.
+- On non-rectangular projections, replace the lines from `nx` to `crs` with the block below: it corrects the direction, which cartopy tilts toward the meridians at high latitudes, then interpolates; mask only after that. Interpolation is slow, so first thin fields finer than 1°.
+  ```python
+  from cartopy.vector_transform import vector_scalar_to_grid
+  speed = np.hypot(u, v)
+  angle = np.arctan2(v * np.cos(np.radians(lat[:, None] if lat.ndim == 1 else lat)), u)
+  crs = ax.projection
+  X, Y, U, V = vector_scalar_to_grid(
+      ccrs.PlateCarree(), crs, (round(w / step), round(h / step)), lon, lat,
+      speed * np.cos(angle), speed * np.sin(angle), target_extent=ax.get_extent(crs))
+  ```
 - Comparable panels share `ref`, `ref_len`, and one key on the top-right panel; a panel with its own `ref` takes its own key.
-- Mask weak vectors, which render as stubs: below about 20% of `ref`. `weak = np.hypot(u, v) < 0.2 * ref; u, v = np.where(weak, np.nan, u), np.where(weak, np.nan, v)`.
-- In composites and regressions, vectors where neither component passes the test are grey: with `sig` true where either passes, pass it to `quiver` after `v`, thinned like the components, with `cmap=ListedColormap(["0.6", "0.2"]), clim=(0, 1)`.
+- In composites and regressions, vectors where neither component passes the test are grey: with `sig` true where either passes, pass it to `quiver` after `V`, thinned like the components (on non-rectangular projections, `sig.astype(float)` goes through `vector_scalar_to_grid` with them), with `cmap=ListedColormap(["0.6", "0.2"]), clim=(0, 1)`.
 - The strides and `quiverkey` read the panel size: draw vectors after the trim loop on maps, elsewhere after one `fig.canvas.draw()`. The layout does not see the key: on a panel with neither letter nor description, reserve its row before the trim loop with `ax.text(1, 1.02, " ", transform=ax.transAxes, va="bottom", fontsize=10)`.
 - Contours: zero contour dark, 0.8–1.0 pt; others 0.4–0.6 pt with moderate alpha; label selected contours only.
 
@@ -201,7 +213,7 @@ stipple(ax, lon, lat, p < 0.05, transform=ccrs.PlateCarree())  # p on the (lat, 
 ### Other Figure Types
 
 - Time series: thin lines, zero or reference line for anomalies, uncertainty as shaded bands.
-- Cross-section / profile: pressure axis inverted (1000 hPa at the bottom); topography filled grey. For (v, ω) vectors, plot `-omega * factor` with a stated factor: `quiver` draws positive values upward on the page whichever way the axis runs, so ascent (ω < 0) then points up. Take arrows from levels evenly spaced on the axis, e.g. every 100 hPa: `k = np.unique(np.abs(lev[:, None] - np.arange(1000, 99, -100)).argmin(axis=0)); ax.quiver(lat[sx], lev[k], v[k][:, sx], -omega[k][:, sx] * factor, ...)`.
+- Cross-section / profile: pressure axis inverted (1000 hPa at the bottom); topography filled grey. For (v, ω) vectors, plot `-omega * factor` with a stated factor: `quiver` draws positive values upward on the page whichever way the axis runs, so ascent (ω < 0) then points up. Compute `sx` from `lat`, and take arrows from levels evenly spaced on the axis, e.g. every 100 hPa: `k = np.unique(np.abs(lev[:, None] - np.arange(1000, 99, -100)).argmin(axis=0)); ax.quiver(lat[sx], lev[k], v[k][:, sx], -omega[k][:, sx] * factor, ...)`.
 - Correlation matrices: diverging, centered at 0, limits `[-1, 1]`; significance as dots or outlines, not numbers in every cell.
 - EOF: diverging maps centered at 0; PCs normalized with a zero line; explained variance in the panel description; state the sign convention.
 - Scatter / regression: annotate r, slope, or p only when central to the result.
@@ -226,7 +238,7 @@ Review-revision (RR) catches visual defects and obvious data errors in each rend
 - Open the rendered PNG every iteration; reviewing code alone never counts.
 - Check it against Plot Standards and the checklist below, then classify: `PASS` (nothing left), `REVISE` (fix every visible issue that needs no new information, re-render once, repeat), or `BLOCKED` (needs a user decision or missing input, or the output is unreadable).
 - Inspect the PNG at least once before `PASS`; at most 5 `REVISE` rounds. If not `PASS` by then, mark `BLOCKED` and list what remains in the README.
-- Numbers in Plot Standards are starting values unless stated as limits: adjust line widths, densities, dot size and spacing, gaps, colorbar `pad` and `aspect`, and levels to what this figure needs.
+- Numbers in Plot Standards are starting values unless stated as limits. Adjust line widths, densities, dot size and spacing, gaps, colorbar `pad` and `aspect`, levels, and the vector `ref`, `ref_len`, `step`, and weak-wind threshold to the actual data, a scientific estimate of its typical magnitude and range, and the look of the rendered figure. Too few arrows: lower `ref` or the threshold; overlapping arrows: shorten `ref_len`.
 - Revise anything that would look out of place in a top-tier atmospheric-science journal, even when no rule fails.
 - Where subagents are available, let a fresh one that sees only the PNG, Plot Standards, and this section judge `PASS`; the author is a lenient reviewer.
 
@@ -236,7 +248,7 @@ Review-revision (RR) catches visual defects and obvious data errors in each rend
 | Panels | Bold letters, short centered descriptions, and the vector key on one baseline |
 | Colormap | The variable's row in the table, with explicit `levels`; white bin straddles 0 on diverging maps; `extend` set; signal neither washed out nor saturated; comparable panels share one scale |
 | Maps | Coastlines; lat/lon labels only on the left column and bottom row where panels share an extent (polar: every meridian); missing data grey; no dateline seam |
-| Vectors | Arrows evenly spaced and rarely overlapping; no weak-wind stubs; one key at top-right with its tip on the right edge |
+| Vectors | Arrows evenly spaced, rarely overlapping, absent only where near calm; one key at top-right with its tip on the right edge |
 | Significance | Small, evenly spaced dots on the significant areas only; visible but subordinate to the field |
 | Layout | Panels fill the canvas with even gaps of a few mm; colorbar easy to read and close to the panels; no overlap |
 | Physics | Plausible values, units, and signs, consistent with the ranges printed at compute time; pressure axis inverted |
