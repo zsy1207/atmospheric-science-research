@@ -238,7 +238,7 @@ Review-revision (RR) catches visual defects and obvious data errors in each rend
 - Open the rendered PNG every iteration; reviewing code alone never counts.
 - Check it against Plot Standards and the checklist below, then classify: `PASS` (nothing left), `REVISE` (fix every visible issue that needs no new information, re-render once, repeat), or `BLOCKED` (needs a user decision or missing input, or the output is unreadable).
 - Inspect the PNG at least once before `PASS`; at most 5 `REVISE` rounds. If not `PASS` by then, mark `BLOCKED` and list what remains in the README.
-- Numbers in Plot Standards are starting values unless stated as limits: adjust line widths, densities, dot size and spacing, gaps, colorbar `pad` and `aspect`, and levels to what this figure needs. For vectors, tune `ref`, `ref_len`, `step`, and the weak-wind threshold: too few arrows, lower `ref` or the threshold; overlap in a jet or cyclone core, shorten `ref_len`.
+- Numbers in Plot Standards are starting values unless stated as limits. Adjust line widths, densities, dot size and spacing, gaps, colorbar `pad` and `aspect`, levels, and the vector `ref`, `ref_len`, `step`, and weak-wind threshold to the actual data, a scientific estimate of its typical magnitude and range, and the look of the rendered figure. Too few arrows: lower `ref` or the threshold; overlapping arrows: shorten `ref_len`.
 - Revise anything that would look out of place in a top-tier atmospheric-science journal, even when no rule fails.
 - Where subagents are available, let a fresh one that sees only the PNG, Plot Standards, and this section judge `PASS`; the author is a lenient reviewer.
 
