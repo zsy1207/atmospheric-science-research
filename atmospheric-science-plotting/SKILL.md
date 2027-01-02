@@ -73,18 +73,63 @@ Use explicit discrete `levels` for every filled field: roughly 8–14 bins with 
 | Raw height, SLP | line contours, not a fill |
 | Any other field | the colormap conventional for it in the literature |
 
-- For diverging maps, use symmetric `levels` with a white bin centered on zero (e.g., ±0.2, ±0.6, ±1.0, …). Keep the colorbar's default equal-width bins and set ticks on the level boundaries, symmetric about 0, so 0 itself is not labeled. The default ticks are asymmetric; label every boundary, or every other one where labels would touch: `pos = np.asarray(levels)[len(levels) // 2::2]; cb.set_ticks(np.r_[-pos[::-1], pos])`.
+- For diverging maps, use symmetric `levels` with a white bin centered on zero (e.g., ±0.2, ±0.6, ±1.0, …); 0 itself is not a level.
 - `extend="both"` whenever values can exceed `levels`; `"max"` / `"min"` only when the other end of `levels` is the field's physical bound (0 for precipitation or speed): `contourf` leaves values beyond an unextended end unfilled, and they show as missing-data grey.
 - Fill smooth fields with `contourf`; use `pcolormesh` for fields with km-scale detail.
 - Every `contourf` and `pcolormesh` takes `norm=BoundaryNorm(levels, cmap.N, extend=extend)`; without the norm, uneven levels (the wide zero bin, precipitation steps) crowd into a few shades. `contourf` also takes `levels=levels, extend=extend`, or it leaves values beyond `levels` unfilled; `pcolormesh` rejects `extend`.
 - Comparable panels share `levels`, `cmap`, `norm`, `extend`. Never autoscale per panel. Choose `levels` based on the scientific question and data distribution. Preserve meaningful weak signals and avoid excessive saturation.
 - On a mostly dark fill (the low end of `viridis`), draw coastlines, vectors, and dots in white, or reverse the map (`viridis_r`).
-- Colorbars: horizontal below maps, vertical for a standalone map or a right-side shared bar; narrow (`aspect` 20–40 by bar length), close to the panels (`pad` about 0.02 of the panel group's width or height; the default is loose), never longer than the panel group, few ticks, short label with units. One shared colorbar per variable and scale.
+
+### Colorbars
+
+One shared colorbar per variable and scale: horizontal below maps, vertical for a standalone map or a right-side shared bar, with a short label and units. Draw it with `add_colorbar`, which sets the size in mm and labels the level boundaries at even intervals: matplotlib's own `aspect` and `pad` are relative, so the bar comes out too thick, too thin, or against the tick labels, and its default ticks are uneven on diverging maps.
+
+```python
+from matplotlib.transforms import Bbox
+
+def add_colorbar(fig, filled, axs, label, orientation="horizontal", length=110):
+    """Bar 3 mm thick and 2 mm from the panels `axs`, as long as their side up to `length` mm."""
+    axs, levels, vertical = np.ravel(axs).tolist(), filled.norm.boundaries, orientation == "vertical"
+    n, cb = len(levels), None
+    for _ in range(2):  # the bar resizes the panels, so size it again once it is there
+        fig.draw_without_rendering()
+        w, h = Bbox.union([a.get_position() for a in axs]).size * fig.get_size_inches() * 25.4
+        side, across = (h, w) if vertical else (w, h)
+        long = min(side, length)
+        thick = min(3, long / 15)  # thinner on short bars
+        if cb:
+            cb.remove()
+        cb = fig.colorbar(filled, ax=axs, orientation=orientation, label=label,
+                          shrink=long / side, aspect=long / thick, pad=2 / across,
+                          extendfrac=thick / (long - 2 * thick))
+    cb.minorticks_off()
+    cb.ax.tick_params(length=2)
+
+    signed = n % 2 == 0 and np.isclose(levels[0], -levels[-1])
+    names = None if signed else [f"{v:g}".replace("-", "\N{MINUS SIGN}") for v in levels]
+    cb.set_ticks(levels, labels=names)
+    fig.draw_without_rendering()
+    texts = cb.ax.get_yticklabels() if vertical else cb.ax.get_xticklabels()
+    size = max(t.get_window_extent().size[int(vertical)] for t in texts) / fig.dpi * 25.4
+    step = int(np.ceil((size + 1.5) * (n - 1) / (long - 2 * thick)))  # 1.5 mm between labels
+    start = 0
+    if signed:  # only an odd step stays even across the zero bin
+        step += step % 2 == 0
+        start = (n // 2 - (step + 1) // 2) % step
+    cb.set_ticks(levels[start::step], labels=names and names[start::step])
+    return cb
+
+# after every panel's extent, fill, and text; before the trim loop (Layout and Panels)
+cb = add_colorbar(fig, filled, axs, "Temperature anomaly (K)")
+```
+
+- Bars under about 80 mm have room for about 10 levels; with more, only every third is labeled and the end values may go unlabeled.
+- Scale the data so the tick labels stay between about 0.01 and 1000, with the power of ten in the label: `r"Vorticity (10$^{-5}$ s$^{-1}$)"`.
 
 ### Layout and Panels
 
 - Always create figures with `dpi=600` and `layout="compressed"` for map grids or `layout="constrained"` otherwise; use `GridSpec` / `subplot_mosaic` inside it for 3+ panels or shared colorbars.
-- Maps have a fixed aspect: a figure too tall leaves white bands between rows, one too short leaves them between columns. Create the figure at the 228 mm limit under `"compressed"`; once every panel's extent, fill, colorbar, and text is set, set the gaps and trim the height to the content:
+- Maps have a fixed aspect: a figure too tall leaves white bands between rows, one too short leaves them between columns. Create the figure at the 228 mm limit under `"compressed"`; once every panel's extent, fill, and text is set, add the colorbars, then set the gaps and trim the height to the content:
   ```python
   pad = 0.08  # inches around each panel: about 4 mm between panels
   fig.get_layout_engine().set(w_pad=pad, h_pad=pad, wspace=0, hspace=0)
@@ -238,7 +283,7 @@ Review-revision (RR) catches visual defects and obvious data errors in each rend
 - Open the rendered PNG every iteration; reviewing code alone never counts.
 - Check it against Plot Standards and the checklist below, then classify: `PASS` (nothing left), `REVISE` (fix every visible issue that needs no new information, re-render once, repeat), or `BLOCKED` (needs a user decision or missing input, or the output is unreadable).
 - Inspect the PNG at least once before `PASS`; at most 5 `REVISE` rounds. If not `PASS` by then, mark `BLOCKED` and list what remains in the README.
-- Numbers in Plot Standards are starting values unless stated as limits. Adjust line widths, densities, dot size and spacing, gaps, colorbar `pad` and `aspect`, levels, and the vector `ref`, `ref_len`, `step`, and weak-wind threshold to the actual data, a scientific estimate of its typical magnitude and range, and the look of the rendered figure. Too few arrows: lower `ref` or the threshold; overlapping arrows: shorten `ref_len`.
+- Numbers in Plot Standards are starting values unless stated as limits. Adjust line widths, densities, dot size and spacing, gaps, colorbar `length`, thickness, and gap, levels, and the vector `ref`, `ref_len`, `step`, and weak-wind threshold to the actual data, a scientific estimate of its typical magnitude and range, and the look of the rendered figure. Too few arrows: lower `ref` or the threshold; overlapping arrows: shorten `ref_len`.
 - Revise anything that would look out of place in a top-tier atmospheric-science journal, even when no rule fails.
 - Where subagents are available, let a fresh one that sees only the PNG, Plot Standards, and this section judge `PASS`; the author is a lenient reviewer.
 
@@ -250,7 +295,8 @@ Review-revision (RR) catches visual defects and obvious data errors in each rend
 | Maps | Coastlines; lat/lon labels only on the left column and bottom row where panels share an extent (polar: every meridian); missing data grey; no dateline seam |
 | Vectors | Arrows evenly spaced, rarely overlapping, absent only where near calm; one key at top-right with its tip on the right edge |
 | Significance | Small, evenly spaced dots on the significant areas only; visible but subordinate to the field |
-| Layout | Panels fill the canvas with even gaps of a few mm; colorbar easy to read and close to the panels; no overlap |
+| Colorbar | Close to the panels and no longer than them; labels evenly spaced, none touching, symmetric about 0 on diverging maps; units in the label; no stray `1e−5` |
+| Layout | Panels fill the canvas with even gaps of a few mm; no overlap |
 | Physics | Plausible values, units, and signs, consistent with the ranges printed at compute time; pressure axis inverted |
 | Overall | A high-quality scientific figure fit for a top-tier atmospheric-science journal |
 
